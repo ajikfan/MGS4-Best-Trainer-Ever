@@ -955,13 +955,16 @@ class EquipMixin:
     NPC_MODEL_RADIUS = 3000.0   # mm autour de Snake
     NPC_MODEL_MIN_BONES = 30    # personnages (decor : 8 os au plus)
     NPC_MODEL_LOD_OFFSETS = (0x158, 0x160)  # instances des niveaux moyen et simplifie
+    NPC_MODEL_ATTACHED, NPC_MODEL_ATTACHED_EXTRA = 0x140, 0x180  # objets accroches (voir _set_npc_model_live)
 
     def set_npc_model(self, source: int, layers=(), pieces=None) -> bool:
         """Le PNJ le plus proche de Snake prend l'apparence du modele source."""
         return self._start_equip(self._set_npc_model_live, source, tuple(layers),
                                  None if pieces is None else tuple(pieces))
 
-    def _npc_model_instance(self, snake, zone: str) -> tuple[int, int, bytes] | None:
+    NPC_MODEL_ACTOR_RADIUS = 400.0  # mm autour d'un acteur designe (apparition alliee)
+
+    def _npc_model_instance(self, snake, zone: str, actor: int | None = None) -> tuple[int, int, bytes] | None:
         """(instance, identifiant du mdn, mdn) du personnage le plus proche de
         Snake (os racine, matrice en +0x1E0). Autour de Snake il y a d'abord
         ses pieces (visage a 7 cm, equipement a 25 cm) et du decor anime
@@ -978,6 +981,9 @@ class EquipMixin:
             snake_models.add(body[0] & 0xFFFFFF)
         snake_models |= {face_id & 0xFFFFFF for face_id, _data in self._model_face_files()}
         candidates = []
+        # acteur designe (rebelle allie qui vient d'apparaitre, 2026-11-28) :
+        # l'instance la plus proche de lui, pas de Snake
+        center = struct.unpack("<3f", self.proc.read_bytes(actor + 0x2D0, 12)) if actor else snake
         count = self.MODEL_INSTANCE_LIST_SLOTS
         table = struct.unpack(f"<{count}Q", self.proc.read_bytes(self.base + self.MODEL_INSTANCE_LIST_RVA, count * 8))
         for pointer in table:
@@ -991,8 +997,11 @@ class EquipMixin:
             x, y, z = bone[12], bone[13], bone[14]
             if not all(v == v and abs(v) < 1e7 for v in (x, y, z)) or not self._model_instance_alive(pointer):
                 continue
-            d = ((x - snake[0]) ** 2 + (z - snake[2]) ** 2) ** 0.5
-            if (ident & 0xFFFFFF) in snake_models or d < 150 or d > self.NPC_MODEL_RADIUS or abs(y - snake[1]) > 2500:
+            d = ((x - center[0]) ** 2 + (z - center[2]) ** 2) ** 0.5
+            if actor:
+                if (ident & 0xFFFFFF) in snake_models or d > self.NPC_MODEL_ACTOR_RADIUS or abs(y - center[1]) > 2500:
+                    continue
+            elif (ident & 0xFFFFFF) in snake_models or d < 150 or d > self.NPC_MODEL_RADIUS or abs(y - snake[1]) > 2500:
                 continue  # Snake (corps, visage, pieces) ou trop loin
             candidates.append((d, pointer, ident & 0xFFFFFF))
         for _d, pointer, ident in sorted(candidates):
@@ -1008,7 +1017,7 @@ class EquipMixin:
                 continue
         return None
 
-    def _set_npc_model_live(self, source: int, layers, pieces) -> bool:
+    def _set_npc_model_live(self, source: int, layers, pieces, actor: int | None = None) -> bool:
         from mgs4trainer.core import mdn
         funcs = self._live_funcs(self.MODEL_LIVE_FUNCS)
         spawn_funcs = self._live_funcs(self.SPAWN_FUNCS)
@@ -1017,9 +1026,9 @@ class EquipMixin:
         snake = self.player_position()
         if None in (funcs, spawn_funcs, rebuild, location, snake):
             return self._model_fail("PNJ etape 1")
-        found = self._npc_model_instance(snake, location[0])
+        found = self._npc_model_instance(snake, location[0], actor)
         if found is None:
-            return self._model_fail("aucun PNJ a moins de 3 m")
+            return self._model_fail(f"pas de modele pres de l'acteur {actor:#x}" if actor else "aucun PNJ a moins de 3 m")
         instance, target_id, skeleton = found
         files = self._model_files()
         nodes = self._spawn_resource_nodes()
@@ -1092,11 +1101,29 @@ class EquipMixin:
         pause = not (state & 6)
         if pause:
             call(funcs["pause_set"], self.MODEL_PAUSE_FLAG)
+        # Objets accroches a l'instance en +0x140 / +0x180 (2026-11-28) : la
+        # reconstruction commence par CFD90, qui les libere (B90C0) et remet
+        # +0x140 a zero ; la tache qui l'avait accroche (7AB860, +0x8C4) le
+        # relit plus tard sans test : plantage B9609 (lecture a 4) une minute
+        # apres un rebelle habille en PMC. Mis de cote a zero avant (rien n'est
+        # libere), remis apres : meme squelette, l'objet (matrices des os, lu
+        # par B9600) reste valable.
+        kept = {}
+        for target in (instance, *lods):
+            kept[target] = self.proc.read_bytes(target + self.NPC_MODEL_ATTACHED, 8), \
+                self.proc.read_bytes(target + self.NPC_MODEL_ATTACHED_EXTRA, 8)
+            self.proc.write_bytes(target + self.NPC_MODEL_ATTACHED, bytes(8))
+            self.proc.write_bytes(target + self.NPC_MODEL_ATTACHED_EXTRA, bytes(8))
         try:
             result = call(rebuild["rebuild"], instance, new)
             lod_done = sum(1 for sub in lods if call(rebuild["rebuild"], sub, new) == sub) if result == instance else 0
             time.sleep(0.1)
         finally:
+            for target, (attached, extra) in kept.items():
+                if self.proc.read_bytes(target + self.NPC_MODEL_ATTACHED, 8) == bytes(8):
+                    self.proc.write_bytes(target + self.NPC_MODEL_ATTACHED, attached)
+                if self.proc.read_bytes(target + self.NPC_MODEL_ATTACHED_EXTRA, 8) == bytes(8):
+                    self.proc.write_bytes(target + self.NPC_MODEL_ATTACHED_EXTRA, extra)
             if pause:
                 self._model_pause_clear(funcs)
         if result != instance:

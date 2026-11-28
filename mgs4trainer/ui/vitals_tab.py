@@ -226,6 +226,7 @@ class VitalsTab(QWidget):
         # Mode compagnon : voir MGS4Live.ally_follow_tick (appele par la fenetre).
         self.ally_follow_check = QCheckBox(tr("vitals.ally_follow"))
         self.ally_follow_check.setToolTip(tr("vitals.ally_follow_tooltip"))
+        self.ally_follow_check.toggled.connect(lambda on: setattr(self.live, "spawn_follow", on))
         self.zone_buttons += [self.spawn_type_combo, self.spawn_btn, self.spawn_post_check, self.ally_follow_check]
         # groupe place dans l'onglet Evenements (_build_events_page)
         self.zone_group = zone_group

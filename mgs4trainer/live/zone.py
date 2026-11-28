@@ -1,4 +1,5 @@
 """MGS4Live : actions sur tous les soldats de la zone (mort, K.O., sommeil, emotions)."""
+import math
 import struct
 import threading
 import time
@@ -225,6 +226,8 @@ class ZoneMixin:
                 continue  # resistance europeenne, Big Mama (acte 3)
             if self._zone_is_ally(soldier):
                 continue  # Rat Patrol (liste du gestionnaire, camp 128) : jauges dans l'onglet Jauges
+            if camp >= 0x80:
+                continue  # PNJ passe allie par le trainer (case « Me suit », 2026-11-28)
             out.append((soldier, life_object, (life, stamina, sleep)))
         return out
 
@@ -249,6 +252,23 @@ class ZoneMixin:
                 flags = struct.unpack_from("<Q", head, self.ZONE_MINI_GEKKO_FLAGS)[0]
                 if life > 0 and not flags & self.ZONE_MINI_GEKKO_DOWN_MASK:
                     out.append(mini_gekko)
+        return out
+
+    def _zone_mini_gekkos_hostile(self) -> list[int]:
+        """Mini Gekko debout sauf ceux d'un Gekko nain allie (camp >= 0x80,
+        case « Me suit » du trainer, 2026-11-28) : relies par la position."""
+        bodies = self._zone_mini_gekkos()
+        allied = []
+        for actor in self._spawn_tasks(self.SPAWN_TYPES["gekko_dwarf"]["vtable"]):
+            if self.proc.read_bytes(actor + 0x43D7, 1)[0] >= 0x80:
+                allied.append(struct.unpack("<3f", self.proc.read_bytes(actor + 0x2D0, 12)))
+        if not allied:
+            return bodies
+        out = []
+        for body in bodies:
+            here = struct.unpack("<3f", self.proc.read_bytes(body + 0x570, 12))
+            if not any(math.dist(here, spot) < 150.0 for spot in allied):
+                out.append(body)
         return out
 
     def _zone_mini_gekko_apply(self, action: str, funcs: dict[str, int], mini_gekko: int) -> bool | None:
@@ -705,7 +725,7 @@ class ZoneMixin:
             vehicle_funcs = self._live_funcs(self.ZONE_VEHICLE_FUNCS) if machines and action == "kill" else None
             targets = [(s, lo) for s, lo, gauges in self._zone_soldiers()
                        if self._zone_eligible(action, s, gauges) and self._zone_camp_matches(s, target)]
-            mini_gekkos = self._zone_mini_gekkos() if mg_funcs else []
+            mini_gekkos = self._zone_mini_gekkos_hostile() if mg_funcs else []
             vehicles = [v for v in self._zone_vehicles() if self._zone_vehicle_camp_matches(v, target)] \
                 if vehicle_funcs and funcs else []
             helicopters = self._zone_helicopters() if machines and action == "kill" else []
