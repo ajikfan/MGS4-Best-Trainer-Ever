@@ -1744,7 +1744,7 @@ class VitalsTab(QWidget):
             reason = "busy"
         else:
             try:
-                reason = self.live.spawn_blocked()
+                reason = self.live.spawn_blocked(self.spawn_type_combo.currentData())
             except OSError:
                 reason = None
         if reason is not None:

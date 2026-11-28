@@ -330,13 +330,26 @@ class SpawnMixin:
             # route chargee la plus proche de Snake
             "local_routes": True,
             "no_warp": True,
+            "start_no_warp": True,  # demarrage sans teleportation (2026-11-28)
+            # route : celle de la famille des Gekkos nains la plus proche de Snake,
+            # a la place de B2AE19 (route de la recette)
+            "route_family": (0xF62A3C, 0xB2AE19),
             "unit": bytes.fromhex(
                 "0679690709000000005873e5303b065a1e975d0d62efca9e065e2cea09901e22"
                 "00597465f23b0904000000000000"),
             "actor": bytes.fromhex(
                 "06e85da10900000000586585a301190003245865173b5b19000330586892a035"
-                "190003285868a3a54a1900032c5577424f82c8557465f23bc3556e38cf88d055"
-                "6e88dd85c155677627dcc25972ec62590619aeb2c1556cc1dce6c655640bd9b0"
+                # mode 1 (patrouille sur route, 2026-11-28) : 0x3BF265 = 1,
+                # 0x88CF38 = 2, 0x85DD88 = 2, comme la majorite des creations
+                # de s04a40l / s04a10l ; en mode 3 (c3, d0, c1) il restait
+                # cache sur son point (sans doute en attente d'un signal)
+                "190003285868a3a54a1900032c5577424f82c8557465f23bc1556e38cf88c255"
+                "6e88dd85c255677627dcc25972ec62590619aeb2c1"
+                # mode 1 : les trois options de point de route du jeu, sur la
+                # meme route (sans elles : suivi vide, il tournait autour de
+                # l'origine de la zone, 2026-11-28)
+                "5963d7cb8b0619aeb2c15866c0b3da0619aeb258662e5a690619aeb2"
+                "556cc1dce6c655640bd9b0"
                 "df5564f86087ee00"),
             "setup": None,
         },
@@ -437,7 +450,13 @@ class SpawnMixin:
     # Gekko nain (2026-11-20) : cree sans plantage, mais invisible et inerte
     # sur son point de route (mode 3 = cache, attend sans doute le signal de
     # l'evenement qui les fait sortir a Shadow Moses) : grise en attendant.
-    SPAWN_BROKEN = frozenset({"rebel_ee", "gekko_dwarf"})
+    # Gekko nain (2026-11-28) : en mode 1 il est visible et se deplace, mais
+    # son suivi de route reste vide : il va au point 0 de la zone et y tourne
+    # en rond. Ni le suivi ecrit apres coup, ni les trois options de point de
+    # route, ni le groupe de ses routes (famille 0xF62A3C, groupe 0xE890FE en
+    # s04a40l ; le script cite 0xEA2C5E / 0x221E50, vide) n'y changent rien :
+    # suivre la recherche de route de sa fabrique (D19580 / D19CF1) avec x64dbg.
+    SPAWN_BROKEN = frozenset({"rebel_ee"})  # gekko_dwarf : fonctionne depuis le 2026-11-28 (mode 1, demarrage sur place, route de sa famille)
     SPAWN_ROSTER = (
         "pmc", "pmc_sa", "pmc_ee", "rebel", "rebel_sa", "rebel_ee",
         "gekko", "gekko_dwarf", "frog", "zombie", "laughing", "raging",
@@ -489,7 +508,20 @@ class SpawnMixin:
         archives d'animations : quelques secondes)."""
         return bool(getattr(self, "_spawn_busy", False))
 
-    def spawn_blocked(self) -> str | None:
+    def _spawn_route_family_present(self, family: int) -> bool:
+        """La zone a-t-elle un groupe de routes de cette famille ?"""
+        q = self._spawn_q
+        node = q(q(self.base + self.ALLY_ROUTE_GROUPS_RVA) + 8)
+        seen = set()
+        while node and node not in seen and len(seen) < 64:
+            seen.add(node)
+            kind, _unused, groups = struct.unpack("<iii", self.proc.read_bytes(node + 0x18, 12))
+            if kind & 0xFFFFFFFF == family and groups > 0:
+                return True
+            node = q(node + 0x10)
+        return False
+
+    def spawn_blocked(self, kind: str | None = None) -> str | None:
         """Raison de refuser une apparition, None si possible (2026-11-20,
         promis sur Nexus le 2026-11-12 ; un essai en pause n'a pas plante,
         refus garde par prudence).
@@ -505,6 +537,12 @@ class SpawnMixin:
             return "pause"
         if not self._octocamo_controller():
             return "cutscene"
+        # Gekko nain : seulement dans une zone qui a le groupe de ses routes
+        # (famille 0xF62A3C : s04a10l, s04a40l, s04a50l, s05a20l) ; ailleurs
+        # sa fabrique n'a ou mettre sa route (non essaye, 2026-11-28)
+        recipe = self.SPAWN_TYPES.get(kind) if kind else None
+        if recipe and recipe.get("start_no_warp") and not self._spawn_route_family_present(self.GEKKO_DWARF_ROUTE_KIND):
+            return "dwarf_zone"
         return None
 
     def spawn_enemy(self, kind: str) -> bool:
@@ -1207,6 +1245,14 @@ class SpawnMixin:
             actor_template = self._spawn_local_routes(actor_template, position)
         elif kind.get("local_routes"):
             actor_template = self._spawn_local_routes(actor_template, position)
+        if kind.get("route_family"):
+            # route de sa famille la plus proche de Snake, a son niveau
+            # (Gekko nain : B2AE19 en dur passait sur un mur 6 m plus haut,
+            # il roulait contre, 2026-11-28)
+            self._spawn_step = "route de sa famille"
+            actor_template = self._spawn_family_route(actor_template, position, *kind["route_family"])
+            if actor_template is None:
+                return False
         self._spawn_step = "place dans la liste des ennemis"
         if not self._spawn_enemy_slot(funcs):
             return False
@@ -1240,6 +1286,8 @@ class SpawnMixin:
         # a jour suivante voulait le recaler au sol avec +0x238 (vide chez lui,
         # plantage 99A8F5, 2026-11-20).
         if kind.get("no_warp"):
+            if kind.get("start_no_warp"):
+                return self._spawn_start_in_place(soldier, funcs)
             return True
         # Tout de suite : ne au point (0, 0, 0), il tomberait sous la carte.
         target = self._spawn_alloc(0x100, PAGE_READWRITE)
@@ -1263,6 +1311,28 @@ class SpawnMixin:
             # la placer de nouveau relance son etat : son IA demarre (voir ally_kick)
             self.speed.game_call(funcs["warp"], soldier, target, 0, timeout=10.0)
         return True
+
+    def _spawn_start_in_place(self, soldier: int, funcs: dict[str, int]) -> bool:
+        """Demarrage sans teleportation (Gekko nain, 2026-11-28). Sa fabrique
+        ajoute au groupe de ses routes (famille 0xF62A3C) une entree pour la
+        route de la recette et remplit l'emplacement 1 de sa fiche, mais c'est
+        le demarrage (vtable+0x1C8, le meme que les soldats) qui remplit le
+        suivi de route : sans lui, suivi vide, il tournait autour du point 0
+        de la zone. Emplacement 2 = emplacement 1 (il citait le groupe vide
+        0x221E50 de la famille des soldats)."""
+        vtable = self._spawn_q(soldier)
+        if self._spawn_q(vtable + self.SPAWN_START_VTABLE_OFFSET) != funcs["start"]:
+            return False
+        record = self.proc.read_bytes(soldier + self.SPAWN_ROUTE_RECORD, 0x14)
+        if struct.unpack_from("<I", record, 4)[0] != self.GEKKO_DWARF_ROUTE_KIND:
+            return False
+        self.proc.write_bytes(soldier + self.SPAWN_ROUTE_RECORD + 0x14, record)
+        flags = struct.unpack("<I", self.proc.read_bytes(soldier + self.SPAWN_START_FLAGS, 4))[0]
+        self.proc.write_bytes(soldier + self.SPAWN_START_FLAGS, struct.pack("<I", flags | self.SPAWN_START_BIT))
+        self._spawn_step = "demarrage sur place"
+        return self.speed.game_call(funcs["start"], soldier, timeout=10.0) is not None
+
+    GEKKO_DWARF_ROUTE_KIND = 0xF62A3C  # famille des groupes de routes des Gekkos nains
 
     def _spawn_boss(self, kind: dict, funcs: dict[str, int], position) -> bool:
         """Boss cree seul (ESSAI) : ressources de sa zone, puis sa commande de
@@ -1864,7 +1934,9 @@ class SpawnMixin:
     # absentes de la table chargee sont remplacees par la route de la zone la
     # plus proche de Snake (premier point : decalage depuis
     # SPAWN_OFFSET_BASE_RVA, position en +0).
-    SPAWN_ROUTE_OPTIONS = (bytes.fromhex("72ec6259"), bytes.fromhex("63611528"))  # + 0x28156163 (Gekko)
+    SPAWN_ROUTE_OPTIONS = (bytes.fromhex("72ec6259"), bytes.fromhex("63611528"),  # + 0x28156163 (Gekko)
+                           # points de route du Gekko nain en mode 1 (2026-11-28)
+                           bytes.fromhex("63d7cb8b"), bytes.fromhex("66c0b3da"), bytes.fromhex("662e5a69"))
 
     def _spawn_loaded_routes(self) -> dict[int, tuple[float, float, float] | None]:
         b, q = self.base, self._spawn_q
@@ -1877,6 +1949,58 @@ class SpawnMixin:
             name, _unused, points, offset = struct.unpack_from("<IIII", raw, i * 0x10)
             routes[name] = struct.unpack("<fff", self.proc.read_bytes(offsets + offset, 12)) if points else None
         return routes
+
+    def _spawn_family_routes(self, family: int) -> set[int]:
+        """Identifiants des routes des groupes de cette famille dans la zone."""
+        q = self._spawn_q
+        node = q(q(self.base + self.ALLY_ROUTE_GROUPS_RVA) + 8)
+        seen, out = set(), set()
+        while node and node not in seen and len(seen) < 64:
+            seen.add(node)
+            kind, _unused, groups = struct.unpack("<iii", self.proc.read_bytes(node + 0x18, 12))
+            if kind & 0xFFFFFFFF == family:
+                table = q(node + 0x28)
+                for index in range(min(max(groups, 0), 64)):
+                    group = q(table + 8 * index)
+                    routes = struct.unpack("<i", self.proc.read_bytes(group + 0xF04, 4))[0]
+                    entries = self.proc.read_bytes(q(group + 0xF28), 0x10 * min(max(routes, 0), 0x400))
+                    out |= {struct.unpack_from("<I", entries, 0x10 * r + 8)[0] & 0xFFFFFF
+                            for r in range(len(entries) // 0x10)}
+            node = q(node + 0x10)
+        out.discard(0xFFFFFF)
+        return out
+
+    SPAWN_FAMILY_HEIGHT_WEIGHT = 4.0  # un ecart de hauteur compte 4 fois (autre niveau)
+
+    def _spawn_family_route(self, args: bytes, position, family: int, recipe_route: int) -> bytes | None:
+        """Recette dont la route recipe_route (et ses options de point de
+        route) est remplacee par la route de la famille dont un point est le
+        plus proche de Snake ; None si la zone n'en a aucune."""
+        names = self._spawn_family_routes(family)
+        if not names:
+            return None
+        b, q = self.base, self._spawn_q
+        count = struct.unpack("<i", self.proc.read_bytes(b + self.ALLY_ROUTE_TABLE_RVA, 4))[0]
+        table = q(b + self.ALLY_ROUTE_TABLE_RVA + 8)
+        offsets = q(b + self.SPAWN_OFFSET_BASE_RVA)
+        raw = self.proc.read_bytes(table, max(count, 0) * 0x10) if count > 0 else b""
+        x, y, z = position
+        best = None
+        for i in range(len(raw) // 0x10):
+            name, _unused, points, offset = struct.unpack_from("<IIII", raw, i * 0x10)
+            if name & 0xFFFFFF not in names or not points or points > 0x400:
+                continue
+            data = self.proc.read_bytes(offsets + offset, 0x30 * points)
+            for k in range(points):
+                px, py, pz = struct.unpack_from("<3f", data, 0x30 * k)
+                cost = (px - x) ** 2 + (pz - z) ** 2 + self.SPAWN_FAMILY_HEIGHT_WEIGHT * (py - y) ** 2
+                if best is None or cost < best[0]:
+                    best = (cost, name & 0xFFFFFF)
+        if best is None:
+            return None
+        old, new = recipe_route.to_bytes(3, "little"), best[1].to_bytes(3, "little")
+        self._spawn_family_choice = best[1]
+        return args.replace(b"\x06" + old, b"\x06" + new)
 
     def _spawn_local_routes(self, args: bytes, position) -> bytes:
         routes = self._spawn_loaded_routes()
