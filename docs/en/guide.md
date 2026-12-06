@@ -181,7 +181,8 @@ What acts on the area and the story:
   - **Spawn (experimental)**: makes the character picked in the list
     appear next to Snake, even in an area with no soldiers (PMC soldier
     from the three regions, Middle East or South American rebel, Gekko,
-    Meryl, and on 1.4.2 only Laughing Octopus, FROG and Chickens;
+    Meryl, and on 1.4.2 only Laughing Octopus, FROG, Chickens and Dwarf
+    Gekko;
     greyed-out characters are not available yet, or not for the detected
     game version). Spawning no longer alerts the enemies. It is refused
     while paused (game menu, Pause key, photo mode) and during
@@ -203,11 +204,37 @@ What acts on the area and the story:
     as a guard post; if none is left, it gets a patrol as usual.
   - **Laughing Octopus** (Beast form) appears outside her arena: she
     shoots at Snake in a loop and vanishes once defeated.
-  - **Meryl follows me (experimental)**: an added Meryl follows Snake. She
-    goes where he went, walks, runs or crouches like him, and stops about
-    ten meters behind him, standing or crouched. Outside alerts, enemies
-    ignore her; during an alert, added rebels fight the PMCs. Limit:
-    Meryl does not defend herself yet.
+  - **Dwarf Gekko** (1.4.2): only in an area where the game already has
+    some (Shadow Moses, Act 5); elsewhere spawning is refused with a
+    message. It takes the dwarf Gekko route nearest to Snake.
+  - **Ally (experimental)**: when checked at spawn time, the character
+    becomes your ally and follows you.
+    - It joins your side: it does not shoot you, does not raise the alarm
+      when it sees you, and **Whole area** spares it. An allied soldier has
+      30,000 life points, like Meryl.
+    - A **PMC** (from the three regions) or a **FROG** spawns as a
+      **rebel** with their look: it has a rebel's behavior, moves and
+      squad. Rebels and Meryl spawn as they are; Meryl always follows you,
+      spawned with or without the box.
+    - It goes where you went, walks, runs or crouches like you, takes
+      ladders, and stops behind you: 1 m for the first ally, then 1.5 m
+      more for each following one.
+    - During an alert, or when a PMC attacks it, its combat AI acts on its
+      own; following resumes afterwards. PMCs and allied rebels only become
+      enemies in those cases (except in areas where the game already puts
+      them at war, such as Act 2: an allied rebel may then charge a PMC
+      spotted by its squad).
+    - An allied **Dwarf Gekko** follows you without fighting; the combat
+      **Gekko** joins your side without following.
+    - Limits: an ally only crosses obstacles the game allows for NPCs (not
+      a crate Snake can climb); it disappears when you change areas.
+      Unchecking stops following.
+  - **Come to me** (numpad **/**): places your living allies around Snake,
+    to free those that are stuck (not Dwarf Gekkos).
+  - **Wait here** (numpad **.**): the nearest ally signals **Hold**, then
+    your allies hold their position; they defend themselves when attacked,
+    then return to it. Turned off, the ally signals **Forward** and they all
+    follow you again.
 - **Triggers**: pick an action in the list and click **Trigger** to make
   Snake play it. At the top: **High fall**, **Crouching back pain**
   (only crouching and still) and **Vomit** (standing or crouching
@@ -217,6 +244,15 @@ What acts on the area and the story:
   posture, with no damage or sound; Snake then goes back to his posture
   (crouching, prone, face down, on his back). Animations meant for
   another posture (ladder, hanging...) can look strange.
+- **Allied NPC / Action / Send** (under Snake's triggers): pick an ally (or
+  **All allies**) and an action, then **Send**: it stops at its spot and
+  plays it while the others keep following you. **None (follows you)**
+  makes it follow you again. Identified actions are named (squad leader
+  signals: **Hold**, **Forward**, **Left**, **Hold, back off**…; postures:
+  sitting wounded, kneeling, prone, hands on head, weapon lowered…), the
+  others are called "Action N". Experimental: some actions can kill or
+  block the ally; those that make it disappear or freeze the game are
+  removed.
 
 ### Appearance
 
@@ -407,3 +443,6 @@ created at the first save.
   "Speed: x %" over the game.
 - **Numpad \***: turns photo mode on or off (the controls are listed in
   the **Photo Mode Controls…** window).
+- **Numpad /**: **Come to me** (your allies are placed around Snake).
+- **Numpad .**: **Wait here** (Hold signal, then your allies hold their
+  position; again: Forward signal and following resumes).

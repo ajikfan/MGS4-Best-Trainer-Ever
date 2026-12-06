@@ -4,6 +4,35 @@
 
 Details of the latest versions. The full history is also in the trainer's **Help** button and on the [releases](https://github.com/ajikfan/MGS4-Best-Trainer-Ever/releases) page.
 
+## What's new in V2.9.6
+
+### Allies (experimental)
+
+- New **Ally** box (replaces "Meryl follows me"): the character you spawn
+  joins your side and follows you. A PMC or a FROG spawns as a rebel with
+  their look; an allied soldier has 30,000 life points; **Whole area**
+  spares your allies.
+- Following reworked: each ally has its own route and spot behind Snake,
+  no more backtracking, ladders are taken every time, and in combat the
+  ally is left to its AI.
+- New **Come to me** button (numpad **/**): your allies are placed around
+  Snake when they are stuck.
+- New **Wait here** button (numpad **.**): **Hold** signal, then your
+  allies hold their position; again, **Forward** signal and they follow
+  you.
+- **Triggers**: new **Allied NPC / Action / Send** row to make an ally
+  play an action (squad leader signals, postures…).
+
+### Spawn
+
+- The **Dwarf Gekko** is available (1.4.2), in areas where the game
+  already has some.
+
+### Fix
+
+- No more game crash ("Fatal error") about a minute after a model change
+  with **On the nearest NPC**.
+
 ## What's new in V2.9.5
 
 ### Spawn

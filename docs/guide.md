@@ -188,8 +188,8 @@ Ce qui agit sur la zone et le scénario :
   - **Faire apparaître (expérimental)** : fait apparaître le personnage
     choisi dans la liste à côté de Snake, même dans une zone sans soldats
     (soldat PMC des trois régions, rebelle du Moyen-Orient ou d'Amérique
-    du Sud, Gekko, Meryl, et en 1.4.2 seulement Laughing Octopus, FROG
-    et Poules ; les personnages grisés ne sont pas encore disponibles ou
+    du Sud, Gekko, Meryl, et en 1.4.2 seulement Laughing Octopus, FROG,
+    Poules et Gekko nain ; les personnages grisés ne sont pas encore disponibles ou
     pas pour la version du jeu détectée). L'apparition ne met plus les
     ennemis en alerte. Elle est refusée en pause (menu du jeu, touche
     Pause, mode photo) et en cinématique. Le Gekko apparaît dans toutes les zones et tire sur Snake et
@@ -212,11 +212,39 @@ Ce qui agit sur la zone et le scénario :
     reçoit une patrouille comme d'habitude.
   - **Laughing Octopus** (forme Bête) apparaît hors de son arène : elle
     tire sur Snake en boucle et disparaît une fois vaincue.
-  - **Meryl me suit (expérimental)** : une Meryl ajoutée suit Snake. Elle
-    passe là où il est passé, marche, court ou s'accroupit comme lui, et
-    s'arrête à une dizaine de mètres derrière lui, debout ou accroupie.
-    Hors alerte, les ennemis l'ignorent ; pendant une alerte, les rebelles
-    ajoutés combattent les PMC. Limite : Meryl ne se défend pas encore.
+  - **Gekko nain** (1.4.2) : seulement dans une zone où le jeu en a déjà
+    (Shadow Moses, acte 5) ; ailleurs l'apparition est refusée avec un
+    message. Il prend la route de Gekko nain la plus proche de Snake.
+  - **Allié (expérimental)** : cochée au moment de faire apparaître, le
+    personnage devient ton allié et te suit.
+    - Il passe dans ton camp : il ne te tire pas dessus, ne donne pas
+      l'alerte en te voyant, et **Toute la zone** l'épargne. Un soldat
+      allié a 30 000 points de vie, comme Meryl.
+    - Un **PMC** (des trois régions) ou une **FROG** apparaît en
+      **rebelle** avec leur apparence : il a le comportement, les
+      mouvements et l'escouade d'un rebelle. Les rebelles et Meryl
+      apparaissent tels quels ; Meryl te suit toujours, qu'elle soit
+      apparue avec ou sans la case.
+    - Il passe là où tu es passé, marche, court ou s'accroupit comme toi,
+      prend les échelles, et s'arrête derrière toi : 1 m pour le premier
+      allié, puis 1,5 m de plus pour chacun des suivants.
+    - Pendant une alerte, ou quand un PMC s'en prend à lui, son IA de
+      combat agit seule ; le suivi reprend ensuite. Les PMC et les rebelles
+      alliés ne deviennent ennemis que dans ces cas-là (sauf dans les zones
+      où le jeu les met déjà en guerre, comme l'acte 2 : un rebelle allié
+      peut alors partir charger un PMC repéré par son escouade).
+    - Le **Gekko nain** allié te suit sans combattre ; le **Gekko** de
+      combat passe dans ton camp sans te suivre.
+    - Limites : un allié ne franchit que les obstacles que le jeu prévoit
+      pour les PNJ (pas une caisse que Snake escalade) ; il disparaît au
+      changement de zone. Décocher arrête le suivi.
+  - **Viens à moi** (touche **/** du pavé numérique) : place tes alliés
+    vivants autour de Snake, pour débloquer ceux qui sont coincés (pas le
+    Gekko nain).
+  - **Attendez ici** (touche **.** du pavé numérique) : l'allié le plus
+    proche fait le signe **Hold**, puis tes alliés tiennent leur position ;
+    ils se défendent s'ils sont attaqués, puis y reviennent. Désactivé,
+    l'allié fait le signe **En avant** et tous te suivent de nouveau.
 - **Déclencheurs** : choisis une action dans la liste et clique sur
   **Déclencher** pour que Snake la joue. En tête : **Tomber de haut**,
   **Mal de dos accroupi** (seulement accroupi et immobile) et **Vomir**
@@ -227,6 +255,16 @@ Ce qui agit sur la zone et le scénario :
   ensuite sa posture (accroupi, allongé, face contre le sol, sur le
   dos). Les animations prévues pour une autre posture (échelle,
   suspendu…) peuvent donner un résultat étrange.
+- **PNJ allié / Action / Envoyer** (sous les déclencheurs de Snake) :
+  choisis un allié (ou **Tous les alliés**) et une action, puis **Envoyer** :
+  il s'arrête à sa place et la joue, pendant que les autres continuent de
+  te suivre. **Aucune (il te suit)** le remet au suivi. Les actions
+  identifiées sont nommées (signes de chef : **Hold**, **En avant**,
+  **à gauche**, **Hold, reculez**… ; postures : assis et blessé, à
+  genoux, couché, mains sur la tête, arme baissée…), les autres
+  s'appellent « Action N ». Expérimental : certaines actions peuvent tuer
+  ou bloquer l'allié ; celles qui le font disparaître ou bloquent le jeu
+  sont retirées.
 
 ### Apparence
 
@@ -431,3 +469,8 @@ créé au premier enregistrement.
   100 %. Le même bandeau affiche "Vitesse : x %" par-dessus le jeu.
 - **Pavé numérique \*** : active ou coupe le mode photo (les commandes
   sont dans la fenêtre **Commandes du mode photo…**).
+- **Pavé numérique /** : **Viens à moi** (tes alliés sont placés autour
+  de Snake).
+- **Pavé numérique .** : **Attendez ici** (signe Hold, puis tes alliés
+  tiennent leur position ; de nouveau : signe En avant et reprise du
+  suivi).

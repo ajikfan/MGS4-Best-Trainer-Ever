@@ -49,15 +49,19 @@ up the compatible version, the warnings and the version history.
 - [How it works](docs/en/how-it-works.md)
 - [Maintenance](docs/en/maintenance.md) (compatibility, build, code layout)
 
-## Latest version: V2.9.5
+## Latest version: V2.9.6
 
-- **Appearance**: new **On the nearest NPC** button, to dress a character
-  with the chosen model (a rebel as Meryl, a soldier as a FROG…), until
-  the next load.
-- **Spawn**: added characters have all their animations; new **No route
-  (on guard)** box; no more crash with the FROG outside its area.
+- **Allies**: new **Ally** box; the character you spawn joins your side
+  and follows you (a PMC or a FROG spawns as a rebel with their look).
+  New **Come to me** and **Wait here** buttons (Hold / Forward signals),
+  actions to make an ally play in the **Triggers**.
+- **Spawn**: the **Dwarf Gekko** is available (1.4.2).
+- **Fix**: no more crash after **On the nearest NPC**.
 - ⚠️ **Experimental** features: save before trying.
 - Delivered by the **built-in update**; DLL unchanged.
+
+With **V2.9.5**: On the nearest NPC button, complete animations for
+spawned characters, No route (on guard) box.
 
 With **V2.9.4**: No FROG Ashes, allies spared by One Shot, One Kill, FROG
 and Chickens to spawn.

@@ -4,6 +4,35 @@
 
 Le détail des dernières versions. L'historique complet est aussi dans le bouton **Aide** du trainer et sur la page des [releases](https://github.com/ajikfan/MGS4-Best-Trainer-Ever/releases).
 
+## Nouveautés de la V2.9.6
+
+### Alliés (expérimental)
+
+- Nouvelle case **Allié** (remplace « Meryl me suit ») : le personnage
+  que tu fais apparaître passe dans ton camp et te suit. Un PMC ou une
+  FROG apparaît en rebelle avec leur apparence ; un soldat allié a
+  30 000 points de vie ; **Toute la zone** épargne tes alliés.
+- Suivi revu : chacun sa route et sa place derrière Snake, plus de
+  retours en arrière, les échelles sont prises à chaque fois, et en combat
+  l'allié est laissé à son IA.
+- Nouveau bouton **Viens à moi** (pavé numérique **/**) : tes alliés sont
+  placés autour de Snake quand ils sont coincés.
+- Nouveau bouton **Attendez ici** (pavé numérique **.**) : signe **Hold**
+  puis tes alliés tiennent leur position ; de nouveau, signe **En avant**
+  et ils te suivent.
+- **Déclencheurs** : nouvelle ligne **PNJ allié / Action / Envoyer** pour
+  faire jouer une action à un allié (signes de chef, postures…).
+
+### Faire apparaître
+
+- Le **Gekko nain** est disponible (1.4.2), dans les zones où le jeu en a
+  déjà.
+
+### Correctif
+
+- Plus de plantage du jeu (« Fatal error ») une minute environ après un
+  changement de modèle avec **Sur le PNJ le plus proche**.
+
 ## Nouveautés de la V2.9.5
 
 ### Faire apparaître

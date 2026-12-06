@@ -9,7 +9,7 @@ from PySide6.QtWidgets import (
 from mgs4trainer.core.i18n import CHANGELOG_STRINGS, current_language, tr
 
 
-TRAINER_VERSION = "V2.9.5"
+TRAINER_VERSION = "V2.9.6"
 
 TRAINER_HELP_TEXT = tr("help.text")
 
