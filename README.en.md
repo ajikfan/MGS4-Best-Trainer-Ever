@@ -49,22 +49,17 @@ up the compatible version, the warnings and the version history.
 - [How it works](docs/en/how-it-works.md)
 - [Maintenance](docs/en/maintenance.md) (compatibility, build, code layout)
 
-## Latest version: V2.9.6
+## Latest version: V2.9.7
 
-- **Allies**: new **Ally** box; the character you spawn joins your side
-  and follows you (a PMC or a FROG spawns as a rebel with their look).
-  New **Come to me** and **Wait here** buttons (Hold / Forward signals),
-  actions to make an ally play in the **Triggers**.
-- **Spawn**: the **Dwarf Gekko** is available (1.4.2).
-- **Fix**: no more crash after **On the nearest NPC**.
+- **New Squad tab**: a squad of 4 rebels with the look of your choice and
+  a name of your own, leader, signals, **Aim here** (numpad 5). An enemy
+  that sees one of your allies raises the alarm, and your allies fight
+  during the alert.
 - ⚠️ **Experimental** features: save before trying.
 - Delivered by the **built-in update**; DLL unchanged.
 
-With **V2.9.5**: On the nearest NPC button, complete animations for
-spawned characters, No route (on guard) box.
-
-With **V2.9.4**: No FROG Ashes, allies spared by One Shot, One Kill, FROG
-and Chickens to spawn.
+With **V2.9.6**: **Ally** box (the NPC follows you), **Come to me**,
+**Wait here**, Dwarf Gekko to spawn, **On the nearest NPC** crash fixed.
 
 Details in [What's new in each version](docs/en/whats-new.md).
 

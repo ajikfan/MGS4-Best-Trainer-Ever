@@ -51,20 +51,18 @@ des versions.
 - [Comment ça marche](docs/fonctionnement.md)
 - [Maintenance](docs/maintenance.md) (compatibilité, build, organisation du code)
 
-## Dernière version : V2.9.6
+## Dernière version : V2.9.7
 
-- **Alliés** : nouvelle case **Allié** ; le personnage que tu fais
-  apparaître passe dans ton camp et te suit (un PMC ou une FROG apparaît
-  en rebelle avec leur apparence). Nouveaux boutons **Viens à moi** et
-  **Attendez ici** (signes Hold / En avant), actions à faire jouer à un
-  allié dans les **Déclencheurs**.
-- **Faire apparaître** : le **Gekko nain** est disponible (1.4.2).
-- **Correctif** : plus de plantage après **Sur le PNJ le plus proche**.
+- **Nouvel onglet Escouade** : une escouade de 4 rebelles avec
+  l'apparence de ton choix et un nom à toi, chef, signes, **Visez ici**
+  (pavé numérique 5). Un ennemi qui voit un de tes alliés donne l'alerte,
+  et tes alliés combattent pendant l'alerte.
 - ⚠️ Fonctions **expérimentales** : sauvegarde avant d'essayer.
 - Livrée par la **mise à jour intégrée** ; DLL inchangée.
 
-Avec la **V2.9.5** : bouton Sur le PNJ le plus proche, animations
-complètes des personnages ajoutés, case Sans route (en faction).
+Avec la **V2.9.6** : case **Allié** (le PNJ te suit), **Viens à moi**,
+**Attendez ici**, Gekko nain à faire apparaître, plantage de **Sur le PNJ
+le plus proche** corrigé.
 
 Détail dans [Nouveautés par version](docs/nouveautes.md).
 

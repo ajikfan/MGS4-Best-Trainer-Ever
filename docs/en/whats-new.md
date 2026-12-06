@@ -4,6 +4,29 @@
 
 Details of the latest versions. The full history is also in the trainer's **Help** button and on the [releases](https://github.com/ajikfan/MGS4-Best-Trainer-Ever/releases) page.
 
+## What's new in V2.9.7
+
+### New Squad tab (experimental)
+
+- A squad of your own: **name** shown by the Solid Eye, **composition** of
+  4 South American rebels with the look of your choice, **Form the
+  squad**, member table (life, distance, state, leader, Heal).
+- **Aim here** (numpad **5**): your allies point their weapon at what you
+  aim at and track the target.
+- Crouching **Hold** / **Forward** signals when you crouch; your allies lie
+  down when you do.
+- **An enemy that sees one of your allies raises the alarm**; during the
+  alert, your allies really fight the PMCs.
+- Your allies follow you as soon as they spawn, with no box to check, and
+  no longer target you while spawning.
+
+### Fixes
+
+- PMCs no longer shoot a vehicle of their own side (Act 1 Humvee) when
+  your squad is around.
+- More reliable following: no more detour after a teleport, 30 m leash,
+  an action that crashed the game removed.
+
 ## What's new in V2.9.6
 
 ### Allies (experimental)

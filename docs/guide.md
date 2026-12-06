@@ -216,35 +216,11 @@ Ce qui agit sur la zone et le scénario :
     (Shadow Moses, acte 5) ; ailleurs l'apparition est refusée avec un
     message. Il prend la route de Gekko nain la plus proche de Snake.
   - **Allié (expérimental)** : cochée au moment de faire apparaître, le
-    personnage devient ton allié et te suit.
-    - Il passe dans ton camp : il ne te tire pas dessus, ne donne pas
-      l'alerte en te voyant, et **Toute la zone** l'épargne. Un soldat
-      allié a 30 000 points de vie, comme Meryl.
-    - Un **PMC** (des trois régions) ou une **FROG** apparaît en
-      **rebelle** avec leur apparence : il a le comportement, les
-      mouvements et l'escouade d'un rebelle. Les rebelles et Meryl
-      apparaissent tels quels ; Meryl te suit toujours, qu'elle soit
-      apparue avec ou sans la case.
-    - Il passe là où tu es passé, marche, court ou s'accroupit comme toi,
-      prend les échelles, et s'arrête derrière toi : 1 m pour le premier
-      allié, puis 1,5 m de plus pour chacun des suivants.
-    - Pendant une alerte, ou quand un PMC s'en prend à lui, son IA de
-      combat agit seule ; le suivi reprend ensuite. Les PMC et les rebelles
-      alliés ne deviennent ennemis que dans ces cas-là (sauf dans les zones
-      où le jeu les met déjà en guerre, comme l'acte 2 : un rebelle allié
-      peut alors partir charger un PMC repéré par son escouade).
-    - Le **Gekko nain** allié te suit sans combattre ; le **Gekko** de
-      combat passe dans ton camp sans te suivre.
-    - Limites : un allié ne franchit que les obstacles que le jeu prévoit
-      pour les PNJ (pas une caisse que Snake escalade) ; il disparaît au
-      changement de zone. Décocher arrête le suivi.
-  - **Viens à moi** (touche **/** du pavé numérique) : place tes alliés
-    vivants autour de Snake, pour débloquer ceux qui sont coincés (pas le
-    Gekko nain).
-  - **Attendez ici** (touche **.** du pavé numérique) : l'allié le plus
-    proche fait le signe **Hold**, puis tes alliés tiennent leur position ;
-    ils se défendent s'ils sont attaqués, puis y reviennent. Désactivé,
-    l'allié fait le signe **En avant** et tous te suivent de nouveau.
+    personnage rejoint ton escouade et te suit (voir l'onglet
+    **Escouade**). Un **PMC** ou une **FROG** apparaît en rebelle avec leur
+    apparence ; le **Gekko nain** te suit sans combattre ; le **Gekko** de
+    combat passe dans ton camp sans te suivre. Avec cette case, **Sans
+    route** est ignorée.
 - **Déclencheurs** : choisis une action dans la liste et clique sur
   **Déclencher** pour que Snake la joue. En tête : **Tomber de haut**,
   **Mal de dos accroupi** (seulement accroupi et immobile) et **Vomir**
@@ -255,16 +231,53 @@ Ce qui agit sur la zone et le scénario :
   ensuite sa posture (accroupi, allongé, face contre le sol, sur le
   dos). Les animations prévues pour une autre posture (échelle,
   suspendu…) peuvent donner un résultat étrange.
-- **PNJ allié / Action / Envoyer** (sous les déclencheurs de Snake) :
-  choisis un allié (ou **Tous les alliés**) et une action, puis **Envoyer** :
-  il s'arrête à sa place et la joue, pendant que les autres continuent de
-  te suivre. **Aucune (il te suit)** le remet au suivi. Les actions
-  identifiées sont nommées (signes de chef : **Hold**, **En avant**,
-  **à gauche**, **Hold, reculez**… ; postures : assis et blessé, à
-  genoux, couché, mains sur la tête, arme baissée…), les autres
-  s'appellent « Action N ». Expérimental : certaines actions peuvent tuer
-  ou bloquer l'allié ; celles qui le font disparaître ou bloquent le jeu
-  sont retirées.
+### Escouade
+
+Tes alliés, réunis dans une escouade à toi (expérimental, sauvegarde
+avant) :
+
+- **Escouade** : son **nom**, affiché par l'œil solide à la place de
+  « No Name » (16 caractères, sans accents). Le type de base est le
+  rebelle d'Amérique du Sud.
+- **Composition (4 membres au plus)** : pour chaque membre, **Modèle
+  choisi dans l'Apparence** prend le modèle sélectionné dans la liste de
+  l'onglet Apparence (bouton Rechercher d'abord) ; **Sans modèle** garde
+  l'apparence du rebelle. La composition est mémorisée. **Former
+  l'escouade** fait apparaître près de toi, un par un, les membres qui
+  manquent.
+- **Membres** : vie, distance, état (te suit, attend, action, vise,
+  combat), le **chef** à cocher (il fait les signes ; seuls les rebelles
+  d'Amérique du Sud peuvent l'être pour l'instant) et **Soigner**.
+- **Ordres** :
+  - **Viens à moi** (pavé numérique **/**) : place tes alliés autour de
+    Snake, pour débloquer ceux qui sont coincés ;
+  - **Attendez ici** (pavé numérique **.**) : le chef fait le signe
+    **Hold** (accroupi si tu l'es), puis tous tiennent leur position ;
+    désactivé, il fait le signe **En avant** et tous te suivent de
+    nouveau ;
+  - **Visez ici** (pavé numérique **5**) : tes alliés s'arrêtent et
+    pointent leur arme vers ce que tu vises (le PNJ sous ton réticule,
+    qu'ils suivent des yeux ; sinon un point devant toi ; à l'horizontale
+    seulement) ; ils baissent leur arme quand la cible meurt ;
+  - **PNJ allié / Action / Envoyer** : un allié (ou tous) s'arrête et
+    joue l'action choisie ; **Aucune (il te suit)** le remet au suivi.
+    Les actions identifiées sont nommées (signes de chef, postures : assis
+    et blessé, à genoux, couché, mains sur la tête…) ; celles qui font
+    disparaître l'allié ou bloquent le jeu sont retirées.
+- **Comportement** :
+  - un allié est dans ton camp : il ne te tire pas dessus, **Toute la
+    zone** l'épargne, il a 30 000 points de vie ;
+  - il passe là où tu es passé, marche, court, s'accroupit ou se couche
+    comme toi, prend les échelles, et s'arrête à sa place derrière toi ;
+    plus loin que 30 m, il est replacé près de toi ;
+  - **un ennemi qui voit un de tes alliés donne l'alerte**, comme s'il te
+    voyait ;
+  - pendant une alerte, tes alliés combattent les PMC (leur IA agit
+    seule), puis reprennent le suivi.
+- Limites : un allié ne franchit que les obstacles prévus pour les PNJ
+  (pas une caisse que Snake escalade) ; l'escouade disparaît au
+  changement de zone ; les signes du rebelle du Moyen-Orient ne sont pas
+  encore connus.
 
 ### Apparence
 
@@ -474,3 +487,5 @@ créé au premier enregistrement.
 - **Pavé numérique .** : **Attendez ici** (signe Hold, puis tes alliés
   tiennent leur position ; de nouveau : signe En avant et reprise du
   suivi).
+- **Pavé numérique 5** : **Visez ici** (tes alliés pointent leur arme
+  vers ce que tu vises).

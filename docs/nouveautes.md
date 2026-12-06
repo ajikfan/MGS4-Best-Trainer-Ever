@@ -4,6 +4,30 @@
 
 Le détail des dernières versions. L'historique complet est aussi dans le bouton **Aide** du trainer et sur la page des [releases](https://github.com/ajikfan/MGS4-Best-Trainer-Ever/releases).
 
+## Nouveautés de la V2.9.7
+
+### Nouvel onglet Escouade (expérimental)
+
+- Une escouade à toi : **nom** affiché par l'œil solide, **composition**
+  de 4 rebelles d'Amérique du Sud avec l'apparence de ton choix,
+  **Former l'escouade**, tableau des membres (vie, distance, état, chef,
+  Soigner).
+- **Visez ici** (pavé numérique **5**) : tes alliés pointent leur arme vers
+  ce que tu vises et suivent la cible des yeux.
+- Signes **Hold** / **En avant** accroupis si tu l'es ; tes alliés se
+  couchent quand tu te couches.
+- **Un ennemi qui voit un de tes alliés donne l'alerte** ; pendant
+  l'alerte, tes alliés combattent vraiment les PMC.
+- Tes alliés te suivent dès leur apparition, sans case à cocher, et ne te
+  prennent plus pour cible au moment d'apparaître.
+
+### Correctifs
+
+- Les PMC ne tirent plus sur un véhicule de leur camp (Humvee de l'acte 1)
+  quand ton escouade est en jeu.
+- Suivi plus fiable : plus de détour après une téléportation, laisse à
+  30 m, action qui plantait le jeu retirée.
+
 ## Nouveautés de la V2.9.6
 
 ### Alliés (expérimental)

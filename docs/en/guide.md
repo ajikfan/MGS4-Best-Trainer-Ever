@@ -208,33 +208,10 @@ What acts on the area and the story:
     some (Shadow Moses, Act 5); elsewhere spawning is refused with a
     message. It takes the dwarf Gekko route nearest to Snake.
   - **Ally (experimental)**: when checked at spawn time, the character
-    becomes your ally and follows you.
-    - It joins your side: it does not shoot you, does not raise the alarm
-      when it sees you, and **Whole area** spares it. An allied soldier has
-      30,000 life points, like Meryl.
-    - A **PMC** (from the three regions) or a **FROG** spawns as a
-      **rebel** with their look: it has a rebel's behavior, moves and
-      squad. Rebels and Meryl spawn as they are; Meryl always follows you,
-      spawned with or without the box.
-    - It goes where you went, walks, runs or crouches like you, takes
-      ladders, and stops behind you: 1 m for the first ally, then 1.5 m
-      more for each following one.
-    - During an alert, or when a PMC attacks it, its combat AI acts on its
-      own; following resumes afterwards. PMCs and allied rebels only become
-      enemies in those cases (except in areas where the game already puts
-      them at war, such as Act 2: an allied rebel may then charge a PMC
-      spotted by its squad).
-    - An allied **Dwarf Gekko** follows you without fighting; the combat
-      **Gekko** joins your side without following.
-    - Limits: an ally only crosses obstacles the game allows for NPCs (not
-      a crate Snake can climb); it disappears when you change areas.
-      Unchecking stops following.
-  - **Come to me** (numpad **/**): places your living allies around Snake,
-    to free those that are stuck (not Dwarf Gekkos).
-  - **Wait here** (numpad **.**): the nearest ally signals **Hold**, then
-    your allies hold their position; they defend themselves when attacked,
-    then return to it. Turned off, the ally signals **Forward** and they all
-    follow you again.
+    joins your squad and follows you (see the **Squad** tab). A **PMC** or
+    a **FROG** spawns as a rebel with their look; the **Dwarf Gekko**
+    follows you without fighting; the combat **Gekko** joins your side
+    without following. With this box, **No route** is ignored.
 - **Triggers**: pick an action in the list and click **Trigger** to make
   Snake play it. At the top: **High fall**, **Crouching back pain**
   (only crouching and still) and **Vomit** (standing or crouching
@@ -244,15 +221,48 @@ What acts on the area and the story:
   posture, with no damage or sound; Snake then goes back to his posture
   (crouching, prone, face down, on his back). Animations meant for
   another posture (ladder, hanging...) can look strange.
-- **Allied NPC / Action / Send** (under Snake's triggers): pick an ally (or
-  **All allies**) and an action, then **Send**: it stops at its spot and
-  plays it while the others keep following you. **None (follows you)**
-  makes it follow you again. Identified actions are named (squad leader
-  signals: **Hold**, **Forward**, **Left**, **Hold, back off**…; postures:
-  sitting wounded, kneeling, prone, hands on head, weapon lowered…), the
-  others are called "Action N". Experimental: some actions can kill or
-  block the ally; those that make it disappear or freeze the game are
-  removed.
+### Squad
+
+Your allies, gathered in a squad of your own (experimental, save first):
+
+- **Squad**: its **name**, shown by the Solid Eye instead of "No Name"
+  (16 characters, no accents). The base type is the South American rebel.
+- **Composition (4 members at most)**: for each member, **Model chosen in
+  Appearance** takes the model selected in the Appearance tab list (Search
+  button first); **No model** keeps the rebel's look. The composition is
+  remembered. **Form the squad** spawns next to you, one by one, the
+  missing members.
+- **Members**: life, distance, state (following, waiting, action, aiming,
+  combat), the **leader** to check (gives the signals; only South American
+  rebels can lead for now) and **Heal**.
+- **Orders**:
+  - **Come to me** (numpad **/**): places your allies around Snake, to
+    free those that are stuck;
+  - **Wait here** (numpad **.**): the leader signals **Hold** (crouching if
+    you are), then they all hold their position; turned off, he signals
+    **Forward** and they all follow you again;
+  - **Aim here** (numpad **5**): your allies stop and point their weapon at
+    what you aim at (the NPC under your crosshair, which they track;
+    otherwise a point ahead of you; horizontally only); they lower their
+    weapon when the target dies;
+  - **Allied NPC / Action / Send**: an ally (or all) stops and plays the
+    chosen action; **None (follows you)** makes it follow you again.
+    Identified actions are named (leader signals, postures: sitting
+    wounded, kneeling, prone, hands on head…); those that make the ally
+    disappear or freeze the game are removed.
+- **Behavior**:
+  - an ally is on your side: it does not shoot you, **Whole area** spares
+    it, it has 30,000 life points;
+  - it goes where you went, walks, runs, crouches or lies down like you,
+    takes ladders, and stops at its spot behind you; beyond 30 m, it is
+    placed back next to you;
+  - **an enemy that sees one of your allies raises the alarm**, as if it
+    saw you;
+  - during an alert, your allies fight the PMCs (their AI acts on its
+    own), then follow you again.
+- Limits: an ally only crosses obstacles meant for NPCs (not a crate Snake
+  can climb); the squad disappears when you change areas; the Middle East
+  rebel's signals are not known yet.
 
 ### Appearance
 
@@ -446,3 +456,5 @@ created at the first save.
 - **Numpad /**: **Come to me** (your allies are placed around Snake).
 - **Numpad .**: **Wait here** (Hold signal, then your allies hold their
   position; again: Forward signal and following resumes).
+- **Numpad 5**: **Aim here** (your allies point their weapon at what you
+  aim at).
