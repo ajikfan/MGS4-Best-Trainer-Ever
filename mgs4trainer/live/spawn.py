@@ -569,6 +569,7 @@ class SpawnMixin:
         if not self.speed.main_loop_hook_installed():
             return False
         look = None
+        self._spawn_requested = kind
         if self.spawn_follow and kind in self.SPAWN_ALLY_LOOKS:
             look, kind = self.SPAWN_ALLY_LOOKS[kind], self._spawn_ally_rebel()
             if not self.spawn_available(kind):
@@ -613,6 +614,51 @@ class SpawnMixin:
     ALLY_TRAIL_STEP = 200.0
     ALLY_FORMATION_GAP = 1500.0  # mm de plus sur la trace pour chaque allie suivant
     ally_wait = False  # « Attendez ici » (bouton / touche . du pave numerique)
+    # Action envoyee a un allie (groupe Declencheurs, 2026-12-06) : il s'arrete
+    # a sa place et la joue ; None : il reprend le suivi. L'action 25 renvoie
+    # le PNJ en reserve (il disparait) : refusee. Une action entre 0 et 32 du
+    # passage en revue du 2026-12-06 a tue un rebelle allie.
+    ALLY_ACTION_REFUSED = frozenset({25, 29, 30})  # 29 bloque le jeu, 30 le debloque (releve du 2026-12-06)
+    # Signes du chef (releve de l'utilisateur, 2026-12-06) : 16 Hold, 17 Go en
+    # avant ; joues par l'allie le plus proche de Snake quand « Attendez ici »
+    # est active / coupe, le temps du geste.
+    ALLY_SIGNAL_HOLD, ALLY_SIGNAL_GO = 16, 17
+    ALLY_SIGNAL_TIME = 2.5
+
+    def ally_signal(self, hold: bool) -> None:
+        """Signe Hold (attente) ou Go (reprise) par l'allie le plus proche."""
+        snake = self.player_position()
+        allies = self._ally_alive()
+        if snake is None or not allies:
+            return
+        leader = min(allies, key=lambda a: math.dist(
+            struct.unpack("<3f", self.proc.read_bytes(a + self.ALLY_POSITION, 12)), snake))
+        team = self._ally_team(leader)
+        team["action"] = self.ALLY_SIGNAL_HOLD if hold else self.ALLY_SIGNAL_GO
+        team["action_until"] = time.monotonic() + self.ALLY_SIGNAL_TIME
+        team["layout"] = None
+
+    def set_ally_action(self, actor: int | None, action: int | None) -> bool:
+        """actor None : tous les allies suivis."""
+        if action is not None and action in self.ALLY_ACTION_REFUSED:
+            return False
+        for key in set(self._ally_alive()) | set(getattr(self, "_ally_teams", {})):
+            if actor is not None and key != actor:
+                continue
+            team = self._ally_team(key)
+            team["action"], team["layout"] = action, None  # reecrit au prochain passage
+            if action is None:
+                team["wait"] = None
+        return True
+
+    def ally_choices(self) -> list[tuple[int, str]]:
+        """(acteur, type) des allies soldats vivants : « meryl » ou le type
+        demande a l'apparition (un PMC apparu en rebelle reste « pmc »)."""
+        out = []
+        for actor in self._ally_alive():
+            info = getattr(self, "_followers", {}).get(actor)
+            out.append((actor, info.get("name", "rebel") if info else "meryl"))
+        return out
     ALLY_TRAIL_CLIMB = 1000.0  # mm : au-dela, pas de part et d'autre gardes dans la fenetre
     ALLY_WINDOW_STRIDE = 2  # un pas sur 2 dans la fenetre de marche (~4 m)
     ALLY_WINDOW_LOST = 1500.0  # plus loin de tout point de sa fenetre : nouvelle fenetre
@@ -1097,7 +1143,8 @@ class SpawnMixin:
             return
         self._followers_alive()  # liste de ce processus (retrouvee si besoin)
         family = kind["route_family"][0] if kind.get("route_family") else None
-        self._followers[actor] = {"vtable": kind["vtable"], "family": family}
+        self._followers[actor] = {"vtable": kind["vtable"], "family": family,
+                                  "name": getattr(self, "_spawn_requested", "rebel")}
 
     def _followers_alive(self) -> list[int]:
         if getattr(self, "_followers_pid", None) != self.pid:
@@ -1382,20 +1429,31 @@ class SpawnMixin:
             return
 
         move, post_action = style
-        if self.ally_wait:
-            # « Attendez ici » : poste a l'endroit ou il etait a l'ordre (repris
-            # apres un combat ou « Viens a moi »)
+        if team.get("action_until") and time.monotonic() > team["action_until"]:
+            # geste fini (signe Hold / Go) : attente normale ou reprise du suivi
+            team["action"], team["action_until"], team["layout"] = None, None, None
+        if self.ally_wait or team.get("action") is not None:
+            # « Attendez ici » (ou action envoyee a cet allie) : poste a
+            # l'endroit ou il etait a l'ordre (repris apres un combat ou « Viens
+            # a moi »)
             if team.get("wait") is None:
                 team["wait"] = struct.unpack("<3f", self.proc.read_bytes(allies[0] + self.ALLY_POSITION, 12))
             spot = team["wait"]
-            wanted = ("wait", spot, style)
+            # action choisie dans le trainer (case « Action », bouton « Jouer »)
+            action = team["action"] if team.get("action") is not None else post_action
+            wanted = ("wait", spot, style, action)
             if team["layout"] != wanted:
                 self.proc.write_bytes(route["address"], self._ally_point(
-                    spot, spot, post_action, move, self.ALLY_STOP_WAIT, 0, self.ALLY_STOP_FLAGS))
+                    spot, spot, action, move, self.ALLY_STOP_WAIT, 0, self.ALLY_STOP_FLAGS))
                 self.proc.write_bytes(route["entry"] + 8, struct.pack("<H", 1))
                 self._ally_steer(allies[0], route, 0, spot)
+                follower = self._spawn_q(allies[0] + self.ALLY_FOLLOWER)
+                if follower:
+                    # le suivi ne recopie l'action qu'a l'arrivee au point : ecrite
+                    # en direct (essai des actions du 2026-12-06)
+                    self.proc.write_bytes(follower + self.ALLY_FOLLOWER_ACTION, struct.pack("<H", action))
                 team["layout"] = wanted
-                log(f"attend ici {[round(v) for v in spot]}")
+                log(f"attend ici {[round(v) for v in spot]}, action {action}")
             return
         if team.get("wait") is not None:
             team["wait"], team["layout"] = None, None  # fin de l'attente : nouvelle fenetre

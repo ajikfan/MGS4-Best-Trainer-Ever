@@ -3,7 +3,7 @@ from PySide6.QtCore import QTimer, Qt
 from PySide6.QtWidgets import (
     QButtonGroup, QCheckBox, QComboBox, QFrame, QGridLayout, QGroupBox, QHBoxLayout,
     QDialog, QDialogButtonBox, QHeaderView, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMenu,
-    QMessageBox, QPushButton, QScrollArea, QSlider, QSplitter, QTableWidget, QTableWidgetItem, QVBoxLayout,
+    QMessageBox, QPushButton, QScrollArea, QSlider, QSpinBox, QSplitter, QTableWidget, QTableWidgetItem, QVBoxLayout,
     QWidget,
 )
 
@@ -39,6 +39,19 @@ def boss_gauges(key: str) -> tuple[str, ...]:
 BOSS_ROWS = {f"boss:{key}:{which}": f"boss:{key}:{which}"
              for _name, forms in BOSS_ROSTER for key, _form in forms for which in boss_gauges(key)}
 
+
+
+class _RefreshCombo(QComboBox):
+    """Liste deroulante rafraichie juste avant de s'ouvrir (allies apparus ou
+    morts depuis)."""
+
+    def __init__(self, refresh):
+        super().__init__()
+        self._refresh = refresh
+
+    def showPopup(self):
+        self._refresh()
+        super().showPopup()
 
 class VitalsTab(QWidget):
     """Onglet "Etat de jeu" : Sante/Stamina/Stress/Batterie Solid
@@ -237,9 +250,27 @@ class VitalsTab(QWidget):
         self.ally_wait_btn = QPushButton(tr("vitals.ally_wait"))
         self.ally_wait_btn.setCheckable(True)
         self.ally_wait_btn.setToolTip(tr("vitals.ally_wait_tooltip"))
-        self.ally_wait_btn.toggled.connect(lambda on: setattr(self.live, "ally_wait", on))
+        self.ally_wait_btn.toggled.connect(self._on_ally_wait)
+        # Action envoyee a un allie (groupe Declencheurs, 2026-12-06), comme
+        # les declencheurs de Snake : allie, action, Envoyer
+        self.ally_pick_combo = _RefreshCombo(self._refresh_ally_choices)
+        self.ally_pick_combo.setMinimumWidth(220)
+        self._refresh_ally_choices()
+        self.ally_action_combo = QComboBox()
+        self.ally_action_combo.setMinimumWidth(280)
+        self.ally_action_combo.addItem(tr("vitals.ally_action_none"), None)
+        for action in self.ALLY_ACTIONS:
+            key = f"vitals.ally_action_{action}"
+            name = tr(key)
+            label = f"{name} ({action})" if name != key else tr("vitals.ally_action_number").format(action=action)
+            self.ally_action_combo.addItem(label, action)
+        self.ally_action_combo.setToolTip(tr("vitals.ally_action_tooltip"))
+        self.ally_action_btn = QPushButton(tr("vitals.ally_action_send"))
+        self.ally_action_btn.setToolTip(tr("vitals.ally_action_tooltip"))
+        self.ally_action_btn.clicked.connect(self._on_ally_action_send)
         self.zone_buttons += [self.spawn_type_combo, self.spawn_btn, self.spawn_post_check, self.ally_follow_check,
-                              self.ally_recall_btn, self.ally_wait_btn]
+                              self.ally_recall_btn, self.ally_wait_btn, self.ally_pick_combo, self.ally_action_combo,
+                              self.ally_action_btn]
         # groupe place dans l'onglet Evenements (_build_events_page)
         self.zone_group = zone_group
         # Apparence de Snake (2026-11-14) : variantes de corps / visage
@@ -494,6 +525,14 @@ class VitalsTab(QWidget):
         event_row.addWidget(self.snake_event_button)
         event_row.addStretch(1)
         triggers_layout.addLayout(event_row)
+        ally_row = QHBoxLayout()
+        ally_row.addWidget(QLabel(tr("vitals.ally_pick")))
+        ally_row.addWidget(self.ally_pick_combo)
+        ally_row.addWidget(QLabel(tr("vitals.ally_action")))
+        ally_row.addWidget(self.ally_action_combo)
+        ally_row.addWidget(self.ally_action_btn)
+        ally_row.addStretch(1)
+        triggers_layout.addLayout(ally_row)
         page_layout.addWidget(triggers_group)
 
         page_layout.addStretch(1)
@@ -1670,6 +1709,46 @@ class VitalsTab(QWidget):
         if not all(self._model_room_ok(m) for m in (source,) + layers):
             return
         self._apply_model(source, list(layers), list(pieces), hide)
+
+    # Actions de route proposees : celles des routes du jeu (releve du
+    # 2026-12-06), sans 25 (retour en reserve : le PNJ disparait).
+    ALLY_ACTIONS = tuple(a for a in range(0, 120) if a not in (25, 29, 30, 74, 75, 95, 110, 111, 113))
+
+    def _on_ally_wait(self, on: bool) -> None:
+        """« Attendez ici » : signe Hold, puis Go a la reprise (allie le plus proche)."""
+        self.live.ally_wait = on
+        if self.live.connected and self.live.sane:
+            try:
+                self.live.ally_signal(on)
+            except OSError:
+                pass
+
+    def _refresh_ally_choices(self) -> None:
+        combo = self.ally_pick_combo
+        current = combo.currentData()
+        combo.blockSignals(True)
+        combo.clear()
+        combo.addItem(tr("vitals.ally_pick_all"), None)
+        try:
+            choices = self.live.ally_choices() if self.live.connected and self.live.sane else []
+        except OSError:
+            choices = []
+        seen = {}
+        for actor, kind in choices:
+            seen[kind] = seen.get(kind, 0) + 1
+            key = f"vitals.spawn_type_{kind}"
+            name = tr(key) if tr(key) != key else kind
+            combo.addItem(f"{name} {seen[kind]}", actor)
+        index = combo.findData(current)
+        combo.setCurrentIndex(index if index >= 0 else 0)
+        combo.blockSignals(False)
+
+    def _on_ally_action_send(self) -> None:
+        if not (self.live.connected and self.live.sane):
+            return
+        action = self.ally_action_combo.currentData()
+        if not self.live.set_ally_action(self.ally_pick_combo.currentData(), action):
+            QMessageBox.warning(self, tr("vitals.ally_action_send"), tr("vitals.ally_action_refused").format(action=action))
 
     def recall_allies(self) -> None:
         """Bouton et touche / du pave numerique : allies pres de Snake."""
