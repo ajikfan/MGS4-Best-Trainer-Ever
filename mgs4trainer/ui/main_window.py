@@ -465,6 +465,9 @@ class TrainerWindow(QMainWindow):
     # image (une boucle Python etait bloquee par le reste du trainer).
     HOTKEY_ID_PHOTO = 0xB110
     VK_MULTIPLY = 0x6A
+    # « Viens a moi » (2026-12-06) : / du pave numerique, allies pres de Snake.
+    HOTKEY_ID_RECALL = 0xB120
+    VK_DIVIDE = 0x6F
     # Touches que le jeu lit directement (hors manette virtuelle) : prises
     # par le trainer pendant le mode photo (une touche reservee par
     # RegisterHotKey n'arrive plus au jeu). Espace : Snake reagissait ; elle
@@ -479,6 +482,7 @@ class TrainerWindow(QMainWindow):
         for hotkey_id, (vk, _step) in self.SPEED_HOTKEYS.items():
             wanted[hotkey_id] = (0, vk)  # repetition autorisee (touche maintenue)
         wanted[self.HOTKEY_ID_PHOTO] = (self.MOD_NOREPEAT, self.VK_MULTIPLY)
+        wanted[self.HOTKEY_ID_RECALL] = (self.MOD_NOREPEAT, self.VK_DIVIDE)
         if self.vitals_tab.photo_check.isChecked():
             for hotkey_id, vk in self.PHOTO_BLOCKED_KEYS.items():
                 wanted[hotkey_id] = (0, vk)
@@ -526,6 +530,9 @@ class TrainerWindow(QMainWindow):
                     photo = self.vitals_tab.photo_check
                     if photo.isEnabled():
                         photo.setChecked(not photo.isChecked())
+                    return True, 0
+                if msg.wParam == self.HOTKEY_ID_RECALL:
+                    self.vitals_tab.recall_allies()
                     return True, 0
                 if msg.wParam == self.HOTKEY_ID_PAUSE:
                     pause = self.vitals_tab.pause_check

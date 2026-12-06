@@ -227,7 +227,13 @@ class VitalsTab(QWidget):
         self.ally_follow_check = QCheckBox(tr("vitals.ally_follow"))
         self.ally_follow_check.setToolTip(tr("vitals.ally_follow_tooltip"))
         self.ally_follow_check.toggled.connect(lambda on: setattr(self.live, "spawn_follow", on))
-        self.zone_buttons += [self.spawn_type_combo, self.spawn_btn, self.spawn_post_check, self.ally_follow_check]
+        # « Viens a moi » (2026-12-06) : allies places pres de Snake (aussi
+        # touche / du pave numerique, voir MainWindow)
+        self.ally_recall_btn = QPushButton(tr("vitals.ally_recall"))
+        self.ally_recall_btn.setToolTip(tr("vitals.ally_recall_tooltip"))
+        self.ally_recall_btn.clicked.connect(self.recall_allies)
+        self.zone_buttons += [self.spawn_type_combo, self.spawn_btn, self.spawn_post_check, self.ally_follow_check,
+                              self.ally_recall_btn]
         # groupe place dans l'onglet Evenements (_build_events_page)
         self.zone_group = zone_group
         # Apparence de Snake (2026-11-14) : variantes de corps / visage
@@ -469,6 +475,7 @@ class VitalsTab(QWidget):
         spawn_row.addWidget(self.spawn_btn)
         spawn_row.addWidget(self.spawn_post_check)
         spawn_row.addWidget(self.ally_follow_check)
+        spawn_row.addWidget(self.ally_recall_btn)
         spawn_row.addStretch(1)
         page_layout.addWidget(spawn_group)
 
@@ -1656,6 +1663,15 @@ class VitalsTab(QWidget):
         if not all(self._model_room_ok(m) for m in (source,) + layers):
             return
         self._apply_model(source, list(layers), list(pieces), hide)
+
+    def recall_allies(self) -> None:
+        """Bouton et touche / du pave numerique : allies pres de Snake."""
+        if not (self.live.connected and self.live.sane):
+            return
+        try:
+            self.live.ally_recall()
+        except OSError:
+            pass
 
     def _on_model_npc_apply(self):
         """Modele selectionne donne au PNJ le plus proche de Snake (ESSAI

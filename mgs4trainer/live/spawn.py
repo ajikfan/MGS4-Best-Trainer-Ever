@@ -1122,6 +1122,48 @@ class SpawnMixin:
                 out.append(actor)
         return out
 
+    # « Viens a moi » (2026-12-06) : les allies soldats vivants (Meryl et PNJ
+    # apparus avec « Allie ») sont places autour de Snake. Toutes les copies
+    # de leur position dans les 0x5000 premiers octets de l'acteur (+0x2D0,
+    # +0x590, +0x800, +0x3220, parfois +0x300 / +0x4C0) sont decalees
+    # ensemble : simples ecritures, sans appel au jeu (valide a la main le
+    # 2026-11-28 et le 2026-12-06 sur des rebelles allies). Pas le Gekko nain :
+    # ses copies ecrites sont remises par le jeu (2026-11-28).
+    ALLY_RECALL_SPAN = 0x5000
+    ALLY_RECALL_SPOTS = ((400.0, 0.0), (-400.0, 0.0), (0.0, 400.0), (0.0, -400.0),
+                         (700.0, 700.0), (-700.0, 700.0), (700.0, -700.0), (-700.0, -700.0))
+
+    def ally_recall(self) -> int:
+        """Nombre d'allies places pres de Snake."""
+        if not (self.connected and self.sane):
+            return 0
+        snake = self.player_position()
+        if snake is None:
+            return 0
+        allies = [a for a in self._ally_alive()]
+        done = 0
+        for ally, (dx, dz) in zip(allies, self.ALLY_RECALL_SPOTS):
+            try:
+                pos = struct.unpack("<3f", self.proc.read_bytes(ally + self.ALLY_POSITION, 12))
+                block = self.proc.read_bytes(ally, self.ALLY_RECALL_SPAN)
+                copies = [o for o in range(0, len(block) - 12, 4)
+                          if abs(struct.unpack_from("<f", block, o)[0] - pos[0]) < 50
+                          and abs(struct.unpack_from("<f", block, o + 8)[0] - pos[2]) < 50
+                          and abs(struct.unpack_from("<f", block, o + 4)[0] - pos[1]) < 2000]
+                if self.ALLY_POSITION not in copies:
+                    continue
+                shift = (snake[0] + dx - pos[0], snake[1] - pos[1], snake[2] + dz - pos[2])
+                for offset in copies:
+                    x, y, z = struct.unpack("<3f", self.proc.read_bytes(ally + offset, 12))
+                    self.proc.write_bytes(ally + offset, struct.pack("<3f", x + shift[0], y + shift[1], z + shift[2]))
+                team = getattr(self, "_ally_teams", {}).get(ally)
+                if team is not None:
+                    team["layout"], team["progress"] = None, None  # nouvelle fenetre depuis sa nouvelle place
+                done += 1
+            except OSError:
+                continue
+        return done
+
     def _follow_team_route(self, family: int) -> int | None:
         """Route libre de cette famille pour une apparition avec la case (la
         plus longue, suivie par aucun vivant, allies compris) : le suivi
@@ -1317,8 +1359,13 @@ class SpawnMixin:
             # droite vers l'ancien poste, a travers un mur. En deplacement
             # (acteur+0x45E0 bit 0x800), son module de cible ne vise que sa
             # destination et elle ne tire pas.
-            log("combat : poste sur place")
-            self._ally_hold(allies, team)
+            # 2026-12-06 : plus de poste de garde pendant le combat (route
+            # reduite a un point a sa position, replace s'il s'eloignait de
+            # 7 m) : son IA de combat le deplacait et ce poste le rappelait
+            # vers un point que Snake ne lui avait pas donne. La route reste
+            # telle quelle, le suivi reprend apres le combat.
+            log("combat : laisse a son IA")
+            team["layout"] = None  # nouvelle fenetre a la reprise
             return
 
         move, post_action = style
