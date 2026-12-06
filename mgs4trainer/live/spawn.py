@@ -611,6 +611,7 @@ class SpawnMixin:
     # etape a ete parcourue, donc degagee. Elle est envoyee au pas le plus
     # proche d'elle et remonte la trace jusqu'a lui.
     ALLY_TRAIL_STEP = 200.0
+    ALLY_TRAIL_CLIMB = 1000.0  # mm : au-dela, pas de part et d'autre gardes dans la fenetre
     ALLY_WINDOW_STRIDE = 2  # un pas sur 2 dans la fenetre de marche (~4 m)
     ALLY_WINDOW_LOST = 1500.0  # plus loin de tout point de sa fenetre : nouvelle fenetre
     ALLY_TRAIL_KEEP = 256  # pas gardes (trace + distance d'arret)
@@ -1172,6 +1173,11 @@ class SpawnMixin:
         route = self._ally_pick_route(getattr(self, "_ally_banned", set()), family=family, allies=[])
         return route["name"] if route and route["name"] <= 0xFFFFFF else None
 
+    @staticmethod
+    def _ally_vertical(a, b) -> bool:
+        """Pas surtout vertical : plus de hauteur que de distance au sol."""
+        return abs(b[1] - a[1]) > math.hypot(b[0] - a[0], b[2] - a[2])
+
     def ally_follow_tick(self, enabled: bool) -> None:
         """Mode compagnon (2026-11-07, etendu le 2026-11-28 a tout PNJ apparu
         avec la case). Par famille de routes, une route de la zone que personne
@@ -1229,6 +1235,12 @@ class SpawnMixin:
             again = next((i for i in range(len(trail) - 3) if math.dist(trail[i], position) < self.ALLY_TRAIL_STEP), None)
             if again is not None:
                 trail = trail[:again + 1]
+            # montee ou descente verticale (echelle, 2026-12-06) : seuls le pas
+            # du pied et celui du haut restent. Les pas notes le long de
+            # l'echelle etaient des points suspendus, et un PNJ ne la prenait
+            # qu'une fois sur deux.
+            if len(trail) >= 2 and self._ally_vertical(trail[-2], trail[-1]) and self._ally_vertical(trail[-1], position):
+                trail = trail[:-1]
             trail = (trail + [tuple(position)])[-self.ALLY_TRAIL_KEEP:]
             self._ally_trail = trail
         # une route par allie : partagee, elle etait taillee pour le plus en
@@ -1422,6 +1434,11 @@ class SpawnMixin:
         picks = list(range(nearest, len(path), self.ALLY_WINDOW_STRIDE))
         if picks[-1] != len(path) - 1:
             picks.append(len(path) - 1)
+        # pas de part et d'autre d'un changement de hauteur toujours gardes :
+        # un pas sur deux sautait parfois le pied de l'echelle (2026-12-06)
+        steps = {i for k in range(nearest, len(path) - 1)
+                 if abs(path[k + 1][1] - path[k][1]) > self.ALLY_TRAIL_CLIMB for i in (k, k + 1)}
+        picks = sorted(set(picks) | steps)
         picks = picks[:route["count"]]
         if len(picks) < 2:
             picks = [max(len(path) - 2, 0), len(path) - 1]
