@@ -667,6 +667,7 @@ class SpawnMixin:
     ALLY_STOP_FLAGS = 0x2  # +0xC des postes de garde du jeu (octets 02 00 00 00)
     ALLY_STOP_ACTION = 3  # action des postes de garde (attente sur place, debout)
     ALLY_STOP_ACTION_CROUCH = 4  # meme poste, accroupie (releve en jeu le 2026-11-07)
+    ALLY_STOP_ACTION_PRONE = 5  # couche sur le ventre (Snake couche ou rampant, 2026-12-06)
     # pres du point d'arret (rayon d'arrivee ~500) : poste ; au-dela elle repart
     # (1500 la faisait attendre que Snake ait deja bien avance, 2026-11-07)
     ALLY_STOP_NEAR = 700.0
@@ -684,6 +685,9 @@ class SpawnMixin:
     # le 2026-11-07). Vitesse de Snake : marche 600-1900, course 3200-3700
     # unites/s.
     SNAKE_CROUCH_STATES = (0x9DF1E0, 0x9DDF60)
+    # Snake au sol (releve en jeu le 2026-12-06, 1.4.2 : 6FF6A0 passage au sol,
+    # 6F4650 couche immobile, 6F2400 rampe ; origine retrouvee par les octets)
+    SNAKE_PRONE_STATES = (0x9E0790, 0x9D4FE0, 0x9D2D90)
     ALLY_RUN_SPEED = 2400.0
     ALLY_RUN_LAG = 4000.0  # plus loin de Snake : elle court pour le rattraper
     # Suivi de route de l'acteur (objet pointe par acteur+0x42D8, celui de
@@ -939,10 +943,11 @@ class SpawnMixin:
         self._ally_speed_sample, self._ally_snake_speed = (position, now), speed
         machines = self._snake_machines()
         state = self._spawn_q(machines[0] + 0x60) - self.base if machines else 0
-        self._ally_snake_crouched = state in self.SNAKE_CROUCH_STATES
+        self._ally_snake_prone = state in self.SNAKE_PRONE_STATES
+        self._ally_snake_crouched = state in self.SNAKE_CROUCH_STATES or self._ally_snake_prone
         if self.ally_point_move >= 0:
             return self.ally_point_move
-        if self._ally_snake_crouched:
+        if self._ally_snake_crouched:  # couche : accroupis en marche (pas d'allure « ramper » connue)
             return self.ALLY_MOVE_CROUCH
         lag = max((math.dist(struct.unpack("<3f", self.proc.read_bytes(a + self.ALLY_POSITION, 12)), position)
                    for a in allies), default=0.0)
@@ -1275,6 +1280,7 @@ class SpawnMixin:
             return
         move = self._ally_auto_move(position, everyone, now)
         post_action = self.ally_point_action if self.ally_point_action >= 0 else (
+            self.ALLY_STOP_ACTION_PRONE if getattr(self, "_ally_snake_prone", False) else
             self.ALLY_STOP_ACTION_CROUCH if getattr(self, "_ally_snake_crouched", False) else self.ALLY_STOP_ACTION)
         # trace de Snake (commune aux equipes)
         trail = getattr(self, "_ally_trail", [])

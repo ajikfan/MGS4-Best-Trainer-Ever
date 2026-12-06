@@ -1123,6 +1123,11 @@
    "0x9ddf60": "0x6fce70",
    "0x9df1e0": "0x6fe0f0"
   },
+  "SNAKE_PRONE_STATES": {
+   "0x9d2d90": "0x6f2400",
+   "0x9d4fe0": "0x6f4650",
+   "0x9e0790": "0x6ff6a0"
+  },
   "SNAKE_MACHINE_VTABLE_RVA": {
    "0x18b1518": "0x12e4478"
   },
