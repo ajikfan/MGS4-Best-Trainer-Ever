@@ -156,6 +156,8 @@
   "vitals.spawn_blocked_pause": "Spawning an enemy isn't available while the game is paused (game menu, Pause key, photo mode). Resume playing, then try again.",
   "vitals.spawn_blocked_cutscene": "Can't spawn an enemy during a cutscene. Wait until you're back in gameplay, then try again.",
   "vitals.ally_follow": "Ally",
+  "vitals.ally_wait": "Wait here",
+  "vitals.ally_wait_tooltip": "Your allies stay where they are instead of following you, until you click again. They still defend themselves when attacked, then return to their spot. Shortcut: numpad ., with the game in the foreground.",
   "vitals.ally_recall": "Come to me",
   "vitals.ally_recall_tooltip": "Places your living allies (Meryl and NPCs spawned with \"Ally\") around Snake, to free those that are stuck. Shortcut: numpad /, with the game in the foreground. Dwarf Gekkos are not included.",
   "vitals.ally_follow_tooltip": "An NPC you spawn with this box checked becomes your ally and follows you: it goes where you went, walks, runs or crouches like you, and stops about ten meters behind you. A soldier becomes a rebel: PMCs and FROGs spawn as rebels with their own look (rebel behavior and moves). Allied rebels fight PMCs during an alert or when a PMC attacks them; the rest of the time, they follow you. Dwarf Gekkos follow you without fighting; the combat Gekko joins your side without following. Meryl always follows you, spawned with or without the box. \"Whole area\" spares your allies. Unchecking stops following.",

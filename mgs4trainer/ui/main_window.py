@@ -468,6 +468,9 @@ class TrainerWindow(QMainWindow):
     # « Viens a moi » (2026-12-06) : / du pave numerique, allies pres de Snake.
     HOTKEY_ID_RECALL = 0xB120
     VK_DIVIDE = 0x6F
+    # « Attendez ici » (2026-12-06) : . du pave numerique, bascule.
+    HOTKEY_ID_WAIT = 0xB121
+    VK_DECIMAL = 0x6E
     # Touches que le jeu lit directement (hors manette virtuelle) : prises
     # par le trainer pendant le mode photo (une touche reservee par
     # RegisterHotKey n'arrive plus au jeu). Espace : Snake reagissait ; elle
@@ -483,6 +486,7 @@ class TrainerWindow(QMainWindow):
             wanted[hotkey_id] = (0, vk)  # repetition autorisee (touche maintenue)
         wanted[self.HOTKEY_ID_PHOTO] = (self.MOD_NOREPEAT, self.VK_MULTIPLY)
         wanted[self.HOTKEY_ID_RECALL] = (self.MOD_NOREPEAT, self.VK_DIVIDE)
+        wanted[self.HOTKEY_ID_WAIT] = (self.MOD_NOREPEAT, self.VK_DECIMAL)
         if self.vitals_tab.photo_check.isChecked():
             for hotkey_id, vk in self.PHOTO_BLOCKED_KEYS.items():
                 wanted[hotkey_id] = (0, vk)
@@ -530,6 +534,11 @@ class TrainerWindow(QMainWindow):
                     photo = self.vitals_tab.photo_check
                     if photo.isEnabled():
                         photo.setChecked(not photo.isChecked())
+                    return True, 0
+                if msg.wParam == self.HOTKEY_ID_WAIT:
+                    wait = self.vitals_tab.ally_wait_btn
+                    if wait.isEnabled():
+                        wait.setChecked(not wait.isChecked())
                     return True, 0
                 if msg.wParam == self.HOTKEY_ID_RECALL:
                     self.vitals_tab.recall_allies()

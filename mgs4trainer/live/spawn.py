@@ -611,6 +611,8 @@ class SpawnMixin:
     # etape a ete parcourue, donc degagee. Elle est envoyee au pas le plus
     # proche d'elle et remonte la trace jusqu'a lui.
     ALLY_TRAIL_STEP = 200.0
+    ALLY_FORMATION_GAP = 1500.0  # mm de plus sur la trace pour chaque allie suivant
+    ally_wait = False  # « Attendez ici » (bouton / touche . du pave numerique)
     ALLY_TRAIL_CLIMB = 1000.0  # mm : au-dela, pas de part et d'autre gardes dans la fenetre
     ALLY_WINDOW_STRIDE = 2  # un pas sur 2 dans la fenetre de marche (~4 m)
     ALLY_WINDOW_LOST = 1500.0  # plus loin de tout point de sa fenetre : nouvelle fenetre
@@ -1160,6 +1162,7 @@ class SpawnMixin:
                 team = getattr(self, "_ally_teams", {}).get(ally)
                 if team is not None:
                     team["layout"], team["progress"] = None, None  # nouvelle fenetre depuis sa nouvelle place
+                    team["wait"] = None  # en attente : il attend la ou il a ete place
                 done += 1
             except OSError:
                 continue
@@ -1247,11 +1250,9 @@ class SpawnMixin:
         # retard et l'autre suivait des points mal places (2026-11-28)
         for team_key in [k for k in getattr(self, "_ally_teams", {}) if k not in everyone]:
             self._ally_release_team(self._ally_teams.pop(team_key))  # mort ou parti
-        for ally in main:
-            self._ally_team_tick(self.ALLY_ROUTE_KIND, [ally], everyone, position, fighting, (move, post_action), True)
-        for family, group in families.items():
-            for ally in group:
-                self._ally_team_tick(family, [ally], everyone, position, fighting, (move, post_action), False)
+        for slot, ally in enumerate(everyone):
+            family = next((f for f, group in families.items() if ally in group), self.ALLY_ROUTE_KIND)
+            self._ally_team_tick(family, [ally], everyone, position, fighting, (move, post_action), ally in main, slot)
 
     def _follow_log(self, family: int, message: str) -> None:
         """Etape du suivi dans %TEMP%/mgs4trainer_follow.log, quand elle change
@@ -1268,16 +1269,16 @@ class SpawnMixin:
             pass
 
     def _ally_team_tick(self, family: int, allies: list[int], everyone: list[int], position,
-                        fighting: bool, style: tuple[int, int], command: bool) -> None:
+                        fighting: bool, style: tuple[int, int], command: bool, slot: int = 0) -> None:
         try:
-            self._ally_team_step(family, allies, everyone, position, fighting, style, command)
+            self._ally_team_step(family, allies, everyone, position, fighting, style, command, slot)
         except Exception as exc:  # noqa: BLE001 - note puis relancee
             import traceback
             self._follow_log(family, "erreur " + "".join(traceback.format_exception(exc)))
             raise
 
     def _ally_team_step(self, family: int, allies: list[int], everyone: list[int], position,
-                        fighting: bool, style: tuple[int, int], command: bool) -> None:
+                        fighting: bool, style: tuple[int, int], command: bool, slot: int = 0) -> None:
         log = lambda message: self._follow_log(allies[0], message)
         team = self._ally_team(allies[0])  # une route par allie
         route = team["route"]
@@ -1381,15 +1382,35 @@ class SpawnMixin:
             return
 
         move, post_action = style
+        if self.ally_wait:
+            # « Attendez ici » : poste a l'endroit ou il etait a l'ordre (repris
+            # apres un combat ou « Viens a moi »)
+            if team.get("wait") is None:
+                team["wait"] = struct.unpack("<3f", self.proc.read_bytes(allies[0] + self.ALLY_POSITION, 12))
+            spot = team["wait"]
+            wanted = ("wait", spot, style)
+            if team["layout"] != wanted:
+                self.proc.write_bytes(route["address"], self._ally_point(
+                    spot, spot, post_action, move, self.ALLY_STOP_WAIT, 0, self.ALLY_STOP_FLAGS))
+                self.proc.write_bytes(route["entry"] + 8, struct.pack("<H", 1))
+                self._ally_steer(allies[0], route, 0, spot)
+                team["layout"] = wanted
+                log(f"attend ici {[round(v) for v in spot]}")
+            return
+        if team.get("wait") is not None:
+            team["wait"], team["layout"] = None, None  # fin de l'attente : nouvelle fenetre
         self._ally_live_style(allies, route, style, team)
 
-        # arret ALLY_STOP_BEHIND derriere Snake le long de sa trace
+        # arret ALLY_STOP_BEHIND derriere Snake le long de sa trace, plus
+        # ALLY_FORMATION_GAP par allie devant lui dans la liste : chacun sa
+        # place sur la trace (ils s'arretaient tous au meme point, 2026-12-06)
         trail = self._ally_trail
+        stop_behind = self.ALLY_STOP_BEHIND + slot * self.ALLY_FORMATION_GAP
         behind, cut = 0.0, len(trail) - 1
-        while cut > 0 and behind < self.ALLY_STOP_BEHIND:
+        while cut > 0 and behind < stop_behind:
             behind += math.dist(trail[cut], trail[cut - 1])
             cut -= 1
-        if behind < self.ALLY_STOP_BEHIND or cut < 1:
+        if behind < stop_behind or cut < 1:
             # trace trop courte : poste sur place (ramene a elle si elle s'en
             # est eloignee)
             log(f"trace trop courte ({behind:.0f}) : poste sur place, route {route['name']:#x}")

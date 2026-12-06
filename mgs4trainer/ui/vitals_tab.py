@@ -232,8 +232,14 @@ class VitalsTab(QWidget):
         self.ally_recall_btn = QPushButton(tr("vitals.ally_recall"))
         self.ally_recall_btn.setToolTip(tr("vitals.ally_recall_tooltip"))
         self.ally_recall_btn.clicked.connect(self.recall_allies)
+        # « Attendez ici » (2026-12-06) : bouton a bascule, aussi touche . du
+        # pave numerique (voir MainWindow)
+        self.ally_wait_btn = QPushButton(tr("vitals.ally_wait"))
+        self.ally_wait_btn.setCheckable(True)
+        self.ally_wait_btn.setToolTip(tr("vitals.ally_wait_tooltip"))
+        self.ally_wait_btn.toggled.connect(lambda on: setattr(self.live, "ally_wait", on))
         self.zone_buttons += [self.spawn_type_combo, self.spawn_btn, self.spawn_post_check, self.ally_follow_check,
-                              self.ally_recall_btn]
+                              self.ally_recall_btn, self.ally_wait_btn]
         # groupe place dans l'onglet Evenements (_build_events_page)
         self.zone_group = zone_group
         # Apparence de Snake (2026-11-14) : variantes de corps / visage
@@ -476,6 +482,7 @@ class VitalsTab(QWidget):
         spawn_row.addWidget(self.spawn_post_check)
         spawn_row.addWidget(self.ally_follow_check)
         spawn_row.addWidget(self.ally_recall_btn)
+        spawn_row.addWidget(self.ally_wait_btn)
         spawn_row.addStretch(1)
         page_layout.addWidget(spawn_group)
 
