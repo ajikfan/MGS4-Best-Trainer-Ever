@@ -131,11 +131,13 @@ class SoundAlertMixin:
         for soldier in self._alert_soldiers(manager):
             if not struct.unpack("<Q", self.proc.read_bytes(soldier + 0x4578, 8))[0]:
                 continue
+            if self.proc.read_bytes(soldier + 0x43D7, 1)[0] >= 0x80:
+                continue  # allie de Snake (escouade, Rat Patrol) : ne donne pas l'alerte
             flags = struct.unpack("<i", self.proc.read_bytes(soldier + 0x45AC, 4))[0]
             ranked.append((0 if flags == 0 else 1 if not flags & 0x40 else 2, soldier))
         return [soldier for _, soldier in sorted(ranked, key=lambda r: r[0])]
 
-    def trigger_real_alert(self) -> bool:
+    def trigger_real_alert(self, first: int | None = None) -> bool:
         """Fait donner l'alerte par un soldat (fil separe : essaie les
         candidats jusqu'a ce que le jeu passe en Alerte). Faux si aucun
         soldat ou appel impossible."""
@@ -147,6 +149,8 @@ class SoundAlertMixin:
             funcs = self._live_funcs(self.SOLDIER_REPORT_FUNC)
             manager = self._alert_manager()
             candidates = self._report_candidates(manager) if manager else []
+            if first in candidates:
+                candidates = [first] + [c for c in candidates if c != first]  # celui qui a vu
             target = struct.unpack("<i", self.proc.read_bytes(self.base + self.PLAYER_INDEX_RVA, 4))[0]
         except OSError:
             return False

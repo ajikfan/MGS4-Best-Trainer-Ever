@@ -77,7 +77,9 @@ class SpawnMixin:
     SPAWN_GROUP_REBEL = 0x37BA8B
     # Cote du QG (option 0x9737C968). Le combat de l'acte 1 met -1 (0xC0) aux
     # deux ; essaye pour les rebelles le 2026-11-07 : aucun changement.
-    SPAWN_GROUP_SIDES = {SPAWN_GROUP_PMC: 0xC0, SPAWN_GROUP_REBEL: 0xC1}
+    # QG de l'escouade de Snake (2026-12-06) : nom a nous, cote rebelle
+    SPAWN_GROUP_SQUAD = 0x4B4E53
+    SPAWN_GROUP_SIDES = {SPAWN_GROUP_PMC: 0xC0, SPAWN_GROUP_REBEL: 0xC1, SPAWN_GROUP_SQUAD: 0xC1}
     SPAWN_GROUP_ARGS = "0690ca3006{name}5568c93797{side}00"
     SPAWN_GROUP_RELATION_ARGS = "06354e66065a1e97068bba3700"
     SPAWN_GROUP_RELATION_POSITIONAL = 12
@@ -618,12 +620,114 @@ class SpawnMixin:
     # a sa place et la joue ; None : il reprend le suivi. L'action 25 renvoie
     # le PNJ en reserve (il disparait) : refusee. Une action entre 0 et 32 du
     # passage en revue du 2026-12-06 a tue un rebelle allie.
-    ALLY_ACTION_REFUSED = frozenset({25, 29, 30})  # 29 bloque le jeu, 30 le debloque (releve du 2026-12-06)
+    # 29 bloque le jeu, 30 le debloque. 103 plante le jeu a chaque fois (deux
+    # essais le 2026-12-06 : mouvement 0x159 absent pour la classe rebelle,
+    # appel en 0xFFFFFFFF depuis 803583).
+    ALLY_ACTION_REFUSED = frozenset({25, 29, 30, 103})
     # Signes du chef (releve de l'utilisateur, 2026-12-06) : 16 Hold, 17 Go en
     # avant ; joues par l'allie le plus proche de Snake quand « Attendez ici »
     # est active / coupe, le temps du geste.
     ALLY_SIGNAL_HOLD, ALLY_SIGNAL_GO = 16, 17
+    ALLY_SIGNAL_HOLD_CROUCH, ALLY_SIGNAL_GO_CROUCH = 68, 70  # memes signes accroupi (releve du 2026-12-06 ; 69 n'est pas le Go)
     ALLY_SIGNAL_TIME = 2.5
+
+    # Signes par type (les actions designent des mouvements de la table de la
+    # classe : le meme numero ne fait pas le meme geste chez le rebelle du
+    # Moyen-Orient, 2026-12-06). Releves sur le rebelle d'Amerique du Sud.
+    ALLY_SIGNALS = {"rebel_sa": (16, 17, 68, 70)}  # Hold, En avant, Hold accroupi, En avant accroupi
+
+    def _ally_signal_table(self, actor: int) -> tuple | None:
+        vtable = self._spawn_q(actor) - self.base
+        return next((table for kind, table in self.ALLY_SIGNALS.items()
+                     if self.SPAWN_TYPES.get(kind, {}).get("vtable") == vtable), None)
+
+    # Escouade (onglet Escouade, 2026-12-06) : rebelles d'Amerique du Sud,
+    # apparence au choix ; 4 places (la table des membres d'une escouade du
+    # jeu en a 4, 8229D0).
+    SQUAD_MAX = 4
+    SQUAD_BASE = "rebel_sa"
+    squad_leader: int | None = None  # choisi dans l'onglet ; None = le plus ancien
+
+    @staticmethod
+    def _ally_age(proc, actor: int) -> int:
+        return struct.unpack("<I", proc.read_bytes(actor + 0x18, 4))[0]  # nom = ordre d'apparition
+
+    def squad_current_leader(self, allies: list[int] | None = None) -> int | None:
+        """Chef : celui choisi s'il vit et que ses signes sont connus, sinon le
+        plus ancien dont les signes sont connus."""
+        allies = self._ally_alive() if allies is None else allies
+        known = [a for a in allies if self._ally_signal_table(a)]
+        if self.squad_leader in known:
+            return self.squad_leader
+        return min(known, key=lambda a: self._ally_age(self.proc, a)) if known else None
+
+    def squad_form(self, models: list) -> int:
+        """Fait apparaitre les places de la composition non encore occupees
+        (une par une, dans un fil). Nombre de membres demandes."""
+        alive = self._ally_alive()
+        todo = list(models)[len(alive):self.SQUAD_MAX]
+        if not todo or getattr(self, "_squad_forming", False) or not self.spawn_available(self.SQUAD_BASE):
+            return 0
+        if not (self.connected and self.sane and self.pid and self.speed.ensure_injected(self.pid)
+                and self.speed.main_loop_hook_installed()):
+            return 0
+        self._squad_forming = True
+
+        def run():
+            try:
+                for model in todo:
+                    deadline = time.monotonic() + 30.0
+                    while getattr(self, "_spawn_busy", False) and time.monotonic() < deadline:
+                        time.sleep(0.2)
+                    self._spawn_busy = True
+                    self._spawn_requested = self.SQUAD_BASE
+                    self._spawn_run(self.SPAWN_TYPES[self.SQUAD_BASE], True, model)
+                    time.sleep(0.5)
+            finally:
+                self._squad_forming = False
+
+        threading.Thread(target=run, daemon=True).start()
+        return len(todo)
+
+    def squad_forming(self) -> bool:
+        return getattr(self, "_squad_forming", False)
+
+    def squad_members(self) -> list[dict]:
+        """Membres vivants (Meryl et allies apparus), du plus ancien au plus recent."""
+        snake = self.player_position()
+        fighting = time.monotonic() < getattr(self, "_ally_war_until", 0.0)
+        leader = self.squad_current_leader()
+        out = []
+        for actor in sorted(self._ally_alive(), key=lambda a: self._ally_age(self.proc, a)):
+            info = getattr(self, "_followers", {}).get(actor)
+            life_object = self._spawn_q(actor + self.ALLY_LIFE_OBJECT)
+            life, life_max = struct.unpack("<ii", self.proc.read_bytes(life_object + self.ALLY_LIFE, 8)) if life_object else (0, 0)
+            here = struct.unpack("<3f", self.proc.read_bytes(actor + self.ALLY_POSITION, 12))
+            team = getattr(self, "_ally_teams", {}).get(actor, {})
+            if fighting:
+                state = "combat"
+            elif team.get("aim_target") or team.get("look"):
+                state = "aim"
+            elif team.get("action") is not None:
+                state = "action"
+            elif self.ally_wait or team.get("wait") is not None:
+                state = "wait"
+            else:
+                state = "follow"
+            out.append({"actor": actor, "kind": info.get("name", "rebel") if info else "meryl",
+                        "look": info.get("look") if info else None, "life": life, "life_max": life_max,
+                        "distance": math.dist(here, snake) if snake else 0.0, "state": state,
+                        "leader": actor == leader, "signals": self._ally_signal_table(actor) is not None})
+        return out
+
+    def squad_heal(self, actor: int) -> bool:
+        life_object = self._spawn_q(actor + self.ALLY_LIFE_OBJECT)
+        if not life_object:
+            return False
+        life_max = struct.unpack("<i", self.proc.read_bytes(life_object + self.ALLY_LIFE + 4, 4))[0]
+        if life_max > 0:
+            self.proc.write_bytes(life_object + self.ALLY_LIFE, struct.pack("<i", life_max))
+        return life_max > 0
 
     def ally_signal(self, hold: bool) -> None:
         """Signe Hold (attente) ou Go (reprise) par l'allie le plus proche."""
@@ -631,10 +735,13 @@ class SpawnMixin:
         allies = self._ally_alive()
         if snake is None or not allies:
             return
-        leader = min(allies, key=lambda a: math.dist(
-            struct.unpack("<3f", self.proc.read_bytes(a + self.ALLY_POSITION, 12)), snake))
+        leader = self.squad_current_leader(allies)
+        if leader is None:
+            return  # aucun allie dont on connait les signes
+        hold_up, go_up, hold_low, go_low = self._ally_signal_table(leader)
         team = self._ally_team(leader)
-        team["action"] = self.ALLY_SIGNAL_HOLD if hold else self.ALLY_SIGNAL_GO
+        low = getattr(self, "_ally_snake_crouched", False)  # Snake accroupi ou couche
+        team["action"] = (hold_low if low else hold_up) if hold else (go_low if low else go_up)
         team["action_until"] = time.monotonic() + self.ALLY_SIGNAL_TIME
         team["layout"] = None
 
@@ -646,7 +753,10 @@ class SpawnMixin:
             if actor is not None and key != actor:
                 continue
             team = self._ally_team(key)
-            team["action"], team["layout"], team["look"] = action, None, None  # reecrit au prochain passage
+            team["action"], team["layout"] = action, None  # reecrit au prochain passage
+            if action is None:
+                team["look"], team["aim_target"] = None, None
+            # sinon la visee (« Visez ici ») est gardee : l'action se joue vers la cible
             if action is None:
                 team["wait"] = None
         return True
@@ -711,6 +821,15 @@ class SpawnMixin:
 
     ALLY_AIM_MOVED = 300.0  # mm : visee remise a jour au-dela
 
+    ALLY_LOWER_WEAPON = 35  # « abaisser son arme » (releve de l'utilisateur)
+
+    def _ally_target_dead(self, target: int) -> bool:
+        try:
+            life_object = self._spawn_q(target + self.ALLY_LIFE_OBJECT)
+            return bool(life_object) and struct.unpack("<i", self.proc.read_bytes(life_object + self.ALLY_LIFE, 4))[0] <= 0
+        except OSError:
+            return True  # acteur libere
+
     def _ally_aim_track(self, target: int) -> tuple[float, float, float] | None:
         """Position (torse) de la cible tant qu'elle vit et qu'un allie la
         percoit (statut non nul dans sa table des cibles, ENE_PLG_FIELD :
@@ -761,6 +880,7 @@ class SpawnMixin:
             info = getattr(self, "_followers", {}).get(actor)
             out.append((actor, info.get("name", "rebel") if info else "meryl"))
         return out
+    ALLY_TRAIL_SAME = 2500.0  # mm : pas consideres au meme endroit (le plus recent est pris)
     ALLY_TRAIL_CLIMB = 1000.0  # mm : au-dela, pas de part et d'autre gardes dans la fenetre
     ALLY_WINDOW_STRIDE = 2  # un pas sur 2 dans la fenetre de marche (~4 m)
     ALLY_WINDOW_LOST = 1500.0  # plus loin de tout point de sa fenetre : nouvelle fenetre
@@ -824,6 +944,8 @@ class SpawnMixin:
         case (pas les Gekkos nains, qui ont leur equipe)."""
         out = [a for a in self._followers_alive() if self._followers[a]["family"] is None]
         for ally in self._spawn_tasks(self.SPAWN_TYPES["meryl"]["vtable"]):
+            if not self._ally_is_spawned(ally):
+                continue  # la Meryl du jeu (missions, Rat Patrol) n'est pas detournee
             life_object = self._spawn_q(ally + 0x42B0)
             if life_object and struct.unpack("<i", self.proc.read_bytes(life_object + 0x314, 4))[0] > 0:
                 out.append(ally)
@@ -1090,25 +1212,29 @@ class SpawnMixin:
         return {struct.unpack_from("<I", data, 8 * i)[0]: i for i in range(self.ALLY_GROUP_SLOTS)
                 if struct.unpack_from("<I", data, 8 * i)[0]}
 
-    def _ally_war(self, wanted: bool) -> None:
-        """Ajoute (wanted) ou retire les bits d'hostilite PMC / rebelles que
-        le trainer a lui-meme poses."""
+    def _ally_war(self, wanted: bool, pmc_side: bool | None = None) -> None:
+        """Ajoute ou retire les bits d'hostilite que le trainer a lui-meme
+        poses : PMC -> escouade si pmc_side (par defaut wanted), escouade ->
+        PMC si wanted."""
+        pmc_side = wanted if pmc_side is None else pmc_side
         manager = self._spawn_q(self.base + self.SPAWN_MANAGER_RVA)
         slots = self._ally_group_slots()
-        pmc, rebel = slots.get(self.SPAWN_GROUP_PMC), slots.get(self.SPAWN_GROUP_REBEL)
+        # guerre entre les PMC et l'escouade de Snake (son QG), sinon le QG rebelle
+        pmc = slots.get(self.SPAWN_GROUP_PMC)
+        rebel = slots.get(self.SPAWN_GROUP_SQUAD, slots.get(self.SPAWN_GROUP_REBEL))
         if not manager or pmc is None or rebel is None:
             return
         added = getattr(self, "_ally_war_added", {})
         if getattr(self, "_ally_war_pid", None) != self.pid:
             added, self._ally_war_pid = {}, self.pid
-        for slot, enemy in ((pmc, rebel), (rebel, pmc)):
+        for slot, enemy, side in ((pmc, rebel, pmc_side), (rebel, pmc, wanted)):
             address = manager + self.ALLY_GROUP_TABLE + 8 * slot + 4
             mask = struct.unpack("<I", self.proc.read_bytes(address, 4))[0]
             bit = 1 << enemy
-            if wanted and not mask & bit:
+            if side and not mask & bit:
                 self.proc.write_bytes(address, struct.pack("<I", mask | bit))
                 added[address] = bit
-            elif not wanted and address in added and mask & added[address]:
+            elif not side and address in added and mask & added[address]:
                 self.proc.write_bytes(address, struct.pack("<I", mask & ~added.pop(address)))
         self._ally_war_added = added
 
@@ -1124,6 +1250,7 @@ class SpawnMixin:
     ALLY_FIELD_ENTRY_ACTOR = 0x60
     ALLY_LIFE_OBJECT, ALLY_LIFE = 0x42B0, 0x314
     ALLY_WAR_HOLD = 5.0
+    ALLY_ENGAGE_RANGE = 25000.0  # mm : un ennemi plus loin qui vise un allie ne compte pas comme une attaque
 
     def _ally_engaged(self, allies: list[int]) -> bool:
         """Un soldat vivant de la zone vise-t-il un allie ?"""
@@ -1139,8 +1266,15 @@ class SpawnMixin:
                 if struct.unpack("<i", self.proc.read_bytes(life_object + self.ALLY_LIFE, 4))[0] <= 0:
                     continue
                 entry = self._spawn_q(field + self.ALLY_FIELD_TARGET)
-                if entry and self._spawn_q(entry + self.ALLY_FIELD_ENTRY_ACTOR) in allies:
-                    return True
+                target = self._spawn_q(entry + self.ALLY_FIELD_ENTRY_ACTOR) if entry else 0
+                if target in allies:
+                    # seulement de pres : en zone de guerre (acte 2), un PMC a 50 m
+                    # qui visait un allie le laissait en combat, il ne suivait plus
+                    # Snake (2026-12-06)
+                    here = struct.unpack("<3f", self.proc.read_bytes(soldier + self.ALLY_POSITION, 12))
+                    there = struct.unpack("<3f", self.proc.read_bytes(target + self.ALLY_POSITION, 12))
+                    if math.dist(here, there) < self.ALLY_ENGAGE_RANGE:
+                        return True
             except OSError:
                 continue
         return False
@@ -1251,7 +1385,8 @@ class SpawnMixin:
         self._followers_alive()  # liste de ce processus (retrouvee si besoin)
         family = kind["route_family"][0] if kind.get("route_family") else None
         self._followers[actor] = {"vtable": kind["vtable"], "family": family,
-                                  "name": getattr(self, "_spawn_requested", "rebel")}
+                                  "name": getattr(self, "_spawn_requested", "rebel"),
+                                  "look": getattr(self, "_spawn_look_now", None)}
 
     def _followers_alive(self) -> list[int]:
         if getattr(self, "_followers_pid", None) != self.pid:
@@ -1280,47 +1415,106 @@ class SpawnMixin:
         return out
 
     # « Viens a moi » (2026-12-06) : les allies soldats vivants (Meryl et PNJ
-    # apparus avec « Allie ») sont places autour de Snake. Toutes les copies
-    # de leur position dans les 0x5000 premiers octets de l'acteur (+0x2D0,
-    # +0x590, +0x800, +0x3220, parfois +0x300 / +0x4C0) sont decalees
-    # ensemble : simples ecritures, sans appel au jeu (valide a la main le
-    # 2026-11-28 et le 2026-12-06 sur des rebelles allies). Pas le Gekko nain :
-    # ses copies ecrites sont remises par le jeu (2026-11-28).
+    # apparus avec « Allie ») sont places autour de Snake par la fonction de
+    # placement du jeu (voir ally_recall). Pas le Gekko nain : cette fonction
+    # le faisait planter (99A8F5, 2026-11-20).
     ALLY_RECALL_SPAN = 0x5000
     ALLY_RECALL_SPOTS = ((400.0, 0.0), (-400.0, 0.0), (0.0, 400.0), (0.0, -400.0),
                          (700.0, 700.0), (-700.0, 700.0), (700.0, -700.0), (-700.0, -700.0))
 
-    def ally_recall(self) -> int:
-        """Nombre d'allies places pres de Snake."""
-        if not (self.connected and self.sane):
+    # Laisse (2026-12-06) : un allie soldat qui reste plus de ALLY_LEASH_TIME a
+    # plus de ALLY_LEASH de Snake, hors attente, action et combat, est replace
+    # pres de lui (Big Mama repartait sans cesse vers un endroit, cause non
+    # trouvee : ni sa route, ni son acteur, ni son escouade).
+    ALLY_LEASH = 30000.0
+    ALLY_LEASH_TIME = 3.0
+
+    # Nom de l'escouade (2026-12-06) : l'oeil solide affiche la chaine pointee
+    # par [acteur+0x4580]+0x70 (fiche de l'unite, partagee par ses soldats :
+    # « Rebel », « P.Armement »...), sinon « No Name » (805F4D, 8BFF5C).
+    # L'unite d'un allie apparu par le trainer n'a pas de nom : on y met le
+    # notre (texte ASCII dans une page a nous). Vide : rien n'est touche.
+    ALLY_SQUAD_NAME_MAX = 16
+    ALLY_UNIT_INFO, ALLY_UNIT_NAME = 0x4580, 0x70
+    ally_squad_name = ""
+
+    def _ally_squad_name_tick(self, allies: list[int]) -> None:
+        name = self.ally_squad_name.encode("ascii", "ignore")[:self.ALLY_SQUAD_NAME_MAX]
+        if getattr(self, "_squad_text_pid", None) != self.pid:
+            self._squad_text, self._squad_text_pid, self._squad_written = None, self.pid, None
+        if not name:
+            return
+        if self._squad_text is None:
+            self._squad_text = self._spawn_alloc(0x40, PAGE_READWRITE)
+        if self._squad_written != name:
+            self.proc.write_bytes(self._squad_text, name + bytes(0x40 - len(name)))
+            self._squad_written = name
+        for ally in allies:
+            if not self._ally_is_spawned(ally):
+                continue  # Meryl du jeu, Rat Patrol : leur escouade a son nom
+            info = self._spawn_q(ally + self.ALLY_UNIT_INFO)
+            if info and self._spawn_q(info + self.ALLY_UNIT_NAME) != self._squad_text:
+                self.proc.write_bytes(info + self.ALLY_UNIT_NAME, struct.pack("<Q", self._squad_text))
+
+    def _ally_leash(self, allies: list[int], position, now: float) -> None:
+        far = []
+        for ally in allies:
+            team = self._ally_team(ally)
+            if team.get("action") is not None:
+                team.pop("far_since", None)
+                continue
+            here = struct.unpack("<3f", self.proc.read_bytes(ally + self.ALLY_POSITION, 12))
+            if math.dist(here, position) < self.ALLY_LEASH:
+                team.pop("far_since", None)
+                continue
+            since = team.setdefault("far_since", now)
+            if now - since > self.ALLY_LEASH_TIME:
+                far.append(ally)
+        if far and self.ally_recall(far):
+            for ally in far:
+                self._ally_team(ally).pop("far_since", None)
+            self._follow_log(-3, f"laisse : {[hex(a) for a in far]} replace(s) pres de Snake")
+
+    def ally_recall(self, only: list[int] | None = None) -> int:
+        """Allies soldats places autour de Snake par la fonction de placement du
+        jeu (celle de la relance de l'IA), dans un fil comme les apparitions.
+        Les ecritures directes des copies de position (premiere version) ne
+        deplacaient pas son point d'ancrage : un allie relance loin de Snake y
+        retournait en courant apres chaque « Viens a moi » (2026-12-06)."""
+        if not (self.connected and self.sane) or self._ally_busy_now():
             return 0
         snake = self.player_position()
-        if snake is None:
+        allies = only if only is not None else self._ally_alive()
+        if snake is None or not allies:
             return 0
-        allies = [a for a in self._ally_alive()]
-        done = 0
-        for ally, (dx, dz) in zip(allies, self.ALLY_RECALL_SPOTS):
+        if not (self.pid and self.speed.ensure_injected(self.pid) and self.speed.main_loop_hook_installed()):
+            return 0
+        self._ally_busy = True
+        spots = [(ally, (snake[0] + dx, snake[1] + self.SPAWN_GROUND_OFFSET, snake[2] + dz))
+                 for ally, (dx, dz) in zip(allies, self.ALLY_RECALL_SPOTS)]
+
+        def run():
+            self._game_lock().acquire()
             try:
-                pos = struct.unpack("<3f", self.proc.read_bytes(ally + self.ALLY_POSITION, 12))
-                block = self.proc.read_bytes(ally, self.ALLY_RECALL_SPAN)
-                copies = [o for o in range(0, len(block) - 12, 4)
-                          if abs(struct.unpack_from("<f", block, o)[0] - pos[0]) < 50
-                          and abs(struct.unpack_from("<f", block, o + 8)[0] - pos[2]) < 50
-                          and abs(struct.unpack_from("<f", block, o + 4)[0] - pos[1]) < 2000]
-                if self.ALLY_POSITION not in copies:
-                    continue
-                shift = (snake[0] + dx - pos[0], snake[1] - pos[1], snake[2] + dz - pos[2])
-                for offset in copies:
-                    x, y, z = struct.unpack("<3f", self.proc.read_bytes(ally + offset, 12))
-                    self.proc.write_bytes(ally + offset, struct.pack("<3f", x + shift[0], y + shift[1], z + shift[2]))
-                team = getattr(self, "_ally_teams", {}).get(ally)
-                if team is not None:
-                    team["layout"], team["progress"] = None, None  # nouvelle fenetre depuis sa nouvelle place
-                    team["wait"] = None  # en attente : il attend la ou il a ete place
-                done += 1
-            except OSError:
-                continue
-        return done
+                funcs = self._live_funcs(self.SPAWN_FUNCS)
+                if funcs is None:
+                    return
+                page = self._ally_command_page()
+                for ally, (x, y, z) in spots:
+                    self.proc.write_bytes(page + 0xF00, struct.pack("<4f", x, y, z, 1.0))
+                    self.speed.game_call(funcs["warp"], ally, page + 0xF00, 0, timeout=10.0)
+                    team = getattr(self, "_ally_teams", {}).get(ally)
+                    if team is not None:
+                        team["layout"], team["progress"] = None, None  # nouvelle fenetre depuis sa nouvelle place
+                        team["wait"] = None  # en attente : il attend la ou il a ete place
+            except (OSError, struct.error, ValueError, KeyError) as exc:
+                self._follow_log(0, f"Viens a moi en echec : {exc!r}")
+            finally:
+                self._ally_busy = False
+                self._game_lock().release()
+
+        threading.Thread(target=run, daemon=True).start()
+        return len(spots)
 
     def _follow_team_route(self, family: int) -> int | None:
         """Route libre de cette famille pour une apparition avec la case (la
@@ -1369,13 +1563,27 @@ class SpawnMixin:
                 families.setdefault(family, []).append(actor)
         everyone = main + [a for group in families.values() for a in group]
         alert = self.read_alert_state() != 0
-        if everyone and (alert or self._ally_engaged(everyone)):
+        # combat seulement quand Snake est en alerte (demande du 2026-12-06) :
+        # un ennemi qui visait un allie le laissait a son IA, il ne suivait plus
+        # (_ally_engaged n'est plus utilise ici)
+        if everyone and alert:
             self._ally_war_until = now + self.ALLY_WAR_HOLD
         fighting = bool(everyone) and now < getattr(self, "_ally_war_until", 0.0)
-        # PMC et rebelles ennemis seulement en alerte ou quand un PMC vise un
-        # allie. Essai du 2026-11-28 en permanence : un rebelle allie chargeait
-        # un PMC connu de son escouade a 79 m, hors de vue, droit contre un mur.
-        self._ally_war(fighting and bool(main))
+        if fighting and not getattr(self, "_ally_was_fighting", False):
+            self._ally_free_for_combat(everyone)
+        if main and not alert and now - getattr(self, "_ally_spotted_last", 0.0) > self.ALLY_SPOT_PERIOD:
+            self._ally_spotted_last = now
+            self._ally_spotted(main)
+        if fighting and now - getattr(self, "_ally_hostile_last", 0.0) > self.ALLY_HOSTILE_PERIOD:
+            self._ally_hostile_known(main)
+            self._ally_hostile_last = now
+        self._ally_was_fighting = fighting
+        # Hostilite a sens unique (2026-12-06, demande : un ennemi qui voit un
+        # allie doit donner l'alerte) : les PMC tiennent l'escouade pour ennemie
+        # en permanence ; l'escouade ne tient les PMC pour ennemis qu'en alerte
+        # (en permanence, un rebelle allie chargeait un PMC connu a 79 m, hors
+        # de vue, droit contre un mur, 2026-11-28).
+        self._ally_war(fighting and bool(main), pmc_side=bool(main))
         self._follow_log(-1, f"equipe de Meryl {[hex(a) for a in main]}, autres {[(hex(f), [hex(a) for a in g]) for f, g in families.items()]}, "
                              f"suiveurs inscrits {len(getattr(self, '_followers', {}))}, combat {fighting}")
         if position is None or not everyone:
@@ -1391,6 +1599,13 @@ class SpawnMixin:
             # pas le plus proche des allies sautait d'un passage a l'autre et
             # ils refaisaient la boucle, 2026-11-28)
             again = next((i for i in range(len(trail) - 3) if math.dist(trail[i], position) < self.ALLY_TRAIL_STEP), None)
+            # pas si un allie est encore sur le morceau a retirer : il perdait sa
+            # trace et devait rejoindre Snake en ligne droite, bloque par le
+            # decor (repasse pres du debut de la trace, 2026-12-06) ; il refait
+            # la boucle, un chemin deja parcouru
+            if again is not None and any(
+                    team.get("progress") in trail[again + 1:] for team in getattr(self, "_ally_teams", {}).values()):
+                again = None
             if again is not None:
                 trail = trail[:again + 1]
             # montee ou descente verticale (echelle, 2026-12-06) : seuls le pas
@@ -1408,6 +1623,9 @@ class SpawnMixin:
         for slot, ally in enumerate(everyone):
             family = next((f for f, group in families.items() if ally in group), self.ALLY_ROUTE_KIND)
             self._ally_team_tick(family, [ally], everyone, position, fighting, (move, post_action), ally in main, slot)
+        if not fighting and not self.ally_wait:
+            self._ally_leash(main, position, now)
+        self._ally_squad_name_tick(main)
 
     def _follow_log(self, family: int, message: str) -> None:
         """Etape du suivi dans %TEMP%/mgs4trainer_follow.log, quand elle change
@@ -1422,6 +1640,92 @@ class SpawnMixin:
                 log.write(f"{time.strftime('%H:%M:%S')} {family & 0xFFFFFFFFFFFF:#x} {message}\n")
         except OSError:
             pass
+
+    # Ennemis deja connus (2026-12-06, valide en jeu : ils tirent) : une entree
+    # de la table des cibles creee avant la guerre garde le statut 1 (connu)
+    # tant que l'allie ne revoit pas le soldat ; pendant une alerte, les PMC
+    # deja connus passent a 3 (ennemi) dans la table des allies seulement. Le
+    # jeu ne remet pas la valeur a 1.
+    ALLY_HOSTILE_CAMPS = (1, 16)  # PMC, SMP
+    ALLY_HOSTILE_PERIOD = 2.0
+    ALLY_FIELD_ENTRIES, ALLY_FIELD_ENTRY = 58, 0x1590
+
+    # Allie repere (2026-12-06, demande : un ennemi qui voit un allie doit
+    # donner l'alerte). Le camp 128 des allies fait qu'un PMC qui les voit les
+    # note seulement « connu » (statut 1), sans alerte. Le trainer regarde donc
+    # la table des cibles des PMC : un allie en vue (drapeaux +0x44 bit 0x2,
+    # constate : PMC a 9 m oui, a 20 m non) a moins de ALLY_SPOT_RANGE, et ce
+    # PMC donne l'alerte (trigger_real_alert, comme un vrai reperage).
+    ALLY_SPOT_PERIOD = 1.0
+    ALLY_SPOT_RANGE = 25000.0
+    ALLY_SPOT_SEEN = 0x2
+
+    def _ally_spotted(self, allies: list[int]) -> None:
+        manager = self._alert_manager()
+        if not manager:
+            return
+        spots = {a: struct.unpack("<3f", self.proc.read_bytes(a + self.ALLY_POSITION, 12)) for a in allies}
+        for soldier in self._alert_soldiers(manager):
+            try:
+                if self.proc.read_bytes(soldier + self.ALLY_CAMP_BYTE, 1)[0] not in self.ALLY_HOSTILE_CAMPS:
+                    continue
+                life_object = self._spawn_q(soldier + self.ALLY_LIFE_OBJECT)
+                if not life_object or struct.unpack("<i", self.proc.read_bytes(life_object + self.ALLY_LIFE, 4))[0] <= 0:
+                    continue
+                here = struct.unpack("<3f", self.proc.read_bytes(soldier + self.ALLY_POSITION, 12))
+                if min(math.dist(here, p) for p in spots.values()) > self.ALLY_SPOT_RANGE:
+                    continue
+                field = self._spawn_q(soldier + self.ALLY_FIELD)
+                if not field:
+                    continue
+                table = self.proc.read_bytes(field + 0x80, self.ALLY_FIELD_ENTRIES * self.ALLY_FIELD_ENTRY)
+                for i in range(self.ALLY_FIELD_ENTRIES):
+                    offset = i * self.ALLY_FIELD_ENTRY
+                    actor = struct.unpack_from("<Q", table, offset + 0x60)[0]
+                    if actor in spots and struct.unpack_from("<I", table, offset + 0x44)[0] & self.ALLY_SPOT_SEEN                             and math.dist(here, spots[actor]) < self.ALLY_SPOT_RANGE:
+                        if self.trigger_real_alert(first=soldier):
+                            self._follow_log(-4, f"allie {actor:#x} vu par le PMC {soldier:#x} : alerte")
+                        return
+            except OSError:
+                continue
+
+    def _ally_hostile_known(self, allies: list[int]) -> None:
+        manager = self._alert_manager()
+        hostile = set()
+        for soldier in self._alert_soldiers(manager) if manager else []:
+            try:
+                if self.proc.read_bytes(soldier + self.ALLY_CAMP_BYTE, 1)[0] not in self.ALLY_HOSTILE_CAMPS:
+                    continue
+                life_object = self._spawn_q(soldier + self.ALLY_LIFE_OBJECT)
+                if life_object and struct.unpack("<i", self.proc.read_bytes(life_object + self.ALLY_LIFE, 4))[0] > 0:
+                    hostile.add(soldier)  # vivant (pas de balles sur un corps)
+            except OSError:
+                continue
+        for ally in allies:
+            field = self._spawn_q(ally + self.ALLY_FIELD)
+            if not field:
+                continue
+            table = self.proc.read_bytes(field + 0x80, self.ALLY_FIELD_ENTRIES * self.ALLY_FIELD_ENTRY)
+            for i in range(self.ALLY_FIELD_ENTRIES):
+                offset = i * self.ALLY_FIELD_ENTRY
+                if struct.unpack_from("<i", table, offset + 0x40)[0] == 1                         and struct.unpack_from("<Q", table, offset + 0x60)[0] in hostile:
+                    self.proc.write_bytes(field + 0x80 + offset + 0x40, struct.pack("<i", 3))
+
+    def _ally_free_for_combat(self, allies: list[int]) -> None:
+        """Debut d'une alerte : actions et visee annulees, action ordinaire dans
+        leur suivi et sur leur point (2026-12-06 : restes en « arme pointee »,
+        action 48 de « Visez ici », ils visaient les PMC sans jamais tirer)."""
+        self.set_ally_action(None, None)
+        for ally in allies:
+            follower = self._spawn_q(ally + self.ALLY_FOLLOWER)
+            if not follower:
+                continue
+            self.proc.write_bytes(follower + self.ALLY_FOLLOWER_ACTION, struct.pack("<H", self.ALLY_POINT_PLAIN))
+            route = (getattr(self, "_ally_teams", {}).get(ally) or {}).get("route")
+            if route and route.get("entry") == self._spawn_q(follower + self.ALLY_FOLLOWER_ENTRY):
+                count = struct.unpack("<H", self.proc.read_bytes(route["entry"] + 8, 2))[0]
+                for k in range(min(count, route["count"])):
+                    self.proc.write_bytes(route["address"] + 0x30 * k + 0x1C, struct.pack("<H", self.ALLY_POINT_PLAIN))
 
     def _ally_team_tick(self, family: int, allies: list[int], everyone: list[int], position,
                         fighting: bool, style: tuple[int, int], command: bool, slot: int = 0) -> None:
@@ -1538,8 +1842,9 @@ class SpawnMixin:
 
         move, post_action = style
         if team.get("action_until") and time.monotonic() > team["action_until"]:
-            # geste fini (signe Hold / Go) : attente normale ou reprise du suivi
-            team["action"], team["action_until"], team["layout"] = None, None, None
+            # geste fini (signe Hold / Go, arme baissee) : attente normale, reprise
+            # du suivi, ou action suivante (poste debout apres l'arme baissee)
+            team["action"], team["action_until"], team["layout"] = team.pop("after_action", None), None, None
         if self.ally_wait or team.get("action") is not None:
             # « Attendez ici » (ou action envoyee a cet allie) : poste a
             # l'endroit ou il etait a l'ordre (repris apres un combat ou « Viens
@@ -1553,9 +1858,17 @@ class SpawnMixin:
             if team.get("aim_target"):
                 # cible mobile : visee remise sur sa position tant qu'un allie
                 # la percoit encore (2026-12-06)
-                where = self._ally_aim_track(team["aim_target"])
-                if where is None:
-                    team["aim_target"] = None  # perdue ou morte : derniere position gardee
+                target = team["aim_target"]
+                where = self._ally_aim_track(target)
+                if where is None and self._ally_target_dead(target):
+                    # cible morte : arme baissee, puis poste debout jusqu'au
+                    # prochain ordre (demande du 2026-12-06)
+                    team["aim_target"] = None
+                    team["action"], team["action_until"] = self.ALLY_LOWER_WEAPON, time.monotonic() + self.ALLY_SIGNAL_TIME
+                    team["after_action"] = self.ALLY_STOP_ACTION
+                    action = team["action"]
+                elif where is None:
+                    team["aim_target"] = None  # perdue : derniere position gardee
                 elif math.dist(where, team["look"]) > self.ALLY_AIM_MOVED:
                     team["look"] = where
             look = team.get("look") or spot
@@ -1635,7 +1948,11 @@ class SpawnMixin:
         # (sa fenetre sautait d'un passage de Snake a l'autre, il restait sur
         # place, 2026-11-28) ; trace raccourcie (boucle retiree) : tout
         start = path.index(team["progress"]) if team.get("progress") in path else 0
-        nearest = min(range(start, len(path)), key=lambda i: (math.dist(path[i], here), -i))
+        # parmi les pas tout proches de lui, le plus recent : la trace qui
+        # repasse au meme endroit le renvoyait sur l'ancien passage, il refaisait
+        # tout le detour (apres « Viens a moi », 2026-12-06)
+        close = [i for i in range(start, len(path)) if math.dist(path[i], here) < self.ALLY_TRAIL_SAME]
+        nearest = max(close) if close else min(range(start, len(path)), key=lambda i: (math.dist(path[i], here), -i))
         team["progress"] = path[nearest]
         picks = list(range(nearest, len(path), self.ALLY_WINDOW_STRIDE))
         if picks[-1] != len(path) - 1:
@@ -1683,7 +2000,7 @@ class SpawnMixin:
         result, error = False, None
         try:
             if locked:
-                self._spawn_follow_now, self._spawn_last = follow, 0
+                self._spawn_follow_now, self._spawn_last, self._spawn_look_now = follow, 0, look
                 result = self._spawn_enemy(kind)
                 if result and follow:
                     self._spawn_step = "suivi"
@@ -1753,7 +2070,12 @@ class SpawnMixin:
         # +0x5C0 de chaque membre ; la table de la classe PMC (0x12F4838 en
         # 1.4.2) s'arrete avant, +0x5C0 y vaut 0x3005992B7 : saut dans le vide
         # (violation DEP) a l'arrivee de Meryl dans l'escouade.
-        if not self._spawn_group(funcs, kind["group"]):
+        # Allie rebelle : QG de l'escouade de Snake au lieu du QG rebelle du jeu
+        # (2026-12-06). Le Humvee de s01a57l porte le nom du QG rebelle
+        # (+0xAFC) : cree par le trainer puis mis en guerre contre les PMC, il
+        # faisait du Humvee (conduit par un PMC) une cible pour les PMC.
+        squad = self._spawn_follow_now and kind["group"] == self.SPAWN_GROUP_REBEL
+        if not self._spawn_group(funcs, self.SPAWN_GROUP_SQUAD if squad else kind["group"]):
             return False
         if kind.get("no_death_camera") and not self._spawn_patch_death_camera():
             return False
@@ -1791,6 +2113,11 @@ class SpawnMixin:
         unit_template = self._spawn_unit_for_zone(kind["unit"])
         if unit_template is None:
             return False
+        if squad:
+            rebel = b"" + self.SPAWN_GROUP_REBEL.to_bytes(3, "little")
+            if rebel not in unit_template:
+                return False
+            unit_template = unit_template.replace(rebel, b"" + self.SPAWN_GROUP_SQUAD.to_bytes(3, "little"))
         actor_template = kind["actor"]
         if route_fallback:
             unit_template = self._spawn_local_routes(unit_template, position)
@@ -1830,6 +2157,10 @@ class SpawnMixin:
         if len(created) != 1:
             return False
         soldier = self._spawn_last = created.pop()
+        if self._spawn_follow_now and kind is not self.SPAWN_TYPES.get("meryl"):
+            # allie : camp de Snake des sa creation, avant placement et IA (ecrit
+            # a la fin, l'escouade visait Snake le temps de l'apparition, 2026-12-06)
+            self.proc.write_bytes(soldier + self.ALLY_CAMP_BYTE, bytes([self.ALLY_CAMP]))
         self._spawn_step = "reglage"
         if kind["setup"]:
             args, positional, name_offset = kind["setup"]
@@ -1855,7 +2186,11 @@ class SpawnMixin:
         vtable = self._spawn_q(soldier)
         if self._spawn_q(vtable + self.SPAWN_START_VTABLE_OFFSET) != funcs["start"]:
             return False
-        if not (self.spawn_post and self._spawn_post_route(soldier, (x + kind["distance"], y, z), position)):
+        # un allie ne prend pas le poste de « Sans route » : il le suit de toute
+        # facon, et un allie apparu ainsi repartait sans cesse ailleurs
+        # (Big Mama, 2026-12-06)
+        if not (self.spawn_post and not self._spawn_follow_now
+                and self._spawn_post_route(soldier, (x + kind["distance"], y, z), position)):
             self._spawn_copy_route(soldier, kind)
         flags = struct.unpack("<I", self.proc.read_bytes(soldier + self.SPAWN_START_FLAGS, 4))[0]
         self.proc.write_bytes(soldier + self.SPAWN_START_FLAGS, struct.pack("<I", flags | self.SPAWN_START_BIT))

@@ -3,14 +3,14 @@ from PySide6.QtCore import QTimer, Qt
 from PySide6.QtWidgets import (
     QButtonGroup, QCheckBox, QComboBox, QFrame, QGridLayout, QGroupBox, QHBoxLayout,
     QDialog, QDialogButtonBox, QHeaderView, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMenu,
-    QMessageBox, QPushButton, QScrollArea, QSlider, QSpinBox, QSplitter, QTableWidget, QTableWidgetItem, QVBoxLayout,
+    QMessageBox, QPushButton, QRadioButton, QScrollArea, QSlider, QSpinBox, QSplitter, QTableWidget, QTableWidgetItem, QVBoxLayout,
     QWidget,
 )
 
 import mgs4save
 
 from mgs4trainer.core.gamedata import ALERT_STATE_NAMES, VITALS
-from mgs4trainer.core.i18n import alert_state_name, facecamo_name, tr, vital_display_name
+from mgs4trainer.core.i18n import alert_state_name, facecamo_name, tr, vital_display_name, ally_squad_name, set_ally_squad_name, squad_models, set_squad_models
 from mgs4trainer.live import MGS4Live
 from mgs4trainer.ui.common import AMMO_LOCK_REFRESH_MS, warn_dialog
 from mgs4trainer.ui.photo_help import PhotoControlsDialog
@@ -255,6 +255,15 @@ class VitalsTab(QWidget):
         self.ally_aim_btn = QPushButton(tr("vitals.ally_aim"))
         self.ally_aim_btn.setToolTip(tr("vitals.ally_aim_tooltip"))
         self.ally_aim_btn.clicked.connect(self.aim_allies)
+        # Nom de l'escouade des allies, affiche par l'oeil solide (2026-12-06)
+        self.ally_squad_edit = QLineEdit()
+        self.ally_squad_edit.setMaxLength(16)
+        self.ally_squad_edit.setFixedWidth(130)
+        self.ally_squad_edit.setPlaceholderText("No Name")
+        self.ally_squad_edit.setToolTip(tr("vitals.ally_squad_tooltip"))
+        self.ally_squad_edit.setText(ally_squad_name())
+        self.live.ally_squad_name = self.ally_squad_edit.text()
+        self.ally_squad_edit.textEdited.connect(self._on_ally_squad_name)
         # Action envoyee a un allie (groupe Declencheurs, 2026-12-06), comme
         # les declencheurs de Snake : allie, action, Envoyer
         self.ally_pick_combo = _RefreshCombo(self._refresh_ally_choices)
@@ -436,6 +445,7 @@ class VitalsTab(QWidget):
         layout.addStretch(1)
         self._build_gauges_page()
         self._build_events_page()
+        self._build_squad_page()
         self._build_appearance_page()
 
         # Minuteur dedie (AMMO_LOCK_REFRESH_MS, plus rapide que le cycle
@@ -516,9 +526,6 @@ class VitalsTab(QWidget):
         spawn_row.addWidget(self.spawn_btn)
         spawn_row.addWidget(self.spawn_post_check)
         spawn_row.addWidget(self.ally_follow_check)
-        spawn_row.addWidget(self.ally_recall_btn)
-        spawn_row.addWidget(self.ally_wait_btn)
-        spawn_row.addWidget(self.ally_aim_btn)
         spawn_row.addStretch(1)
         page_layout.addWidget(spawn_group)
 
@@ -530,14 +537,7 @@ class VitalsTab(QWidget):
         event_row.addWidget(self.snake_event_button)
         event_row.addStretch(1)
         triggers_layout.addLayout(event_row)
-        ally_row = QHBoxLayout()
-        ally_row.addWidget(QLabel(tr("vitals.ally_pick")))
-        ally_row.addWidget(self.ally_pick_combo)
-        ally_row.addWidget(QLabel(tr("vitals.ally_action")))
-        ally_row.addWidget(self.ally_action_combo)
-        ally_row.addWidget(self.ally_action_btn)
-        ally_row.addStretch(1)
-        triggers_layout.addLayout(ally_row)
+
         page_layout.addWidget(triggers_group)
 
         page_layout.addStretch(1)
@@ -1717,7 +1717,7 @@ class VitalsTab(QWidget):
 
     # Actions de route proposees : celles des routes du jeu (releve du
     # 2026-12-06), sans 25 (retour en reserve : le PNJ disparait).
-    ALLY_ACTIONS = tuple(a for a in range(0, 120) if a not in (25, 29, 30, 74, 75, 95, 110, 111, 113))
+    ALLY_ACTIONS = tuple(a for a in range(0, 120) if a not in (25, 29, 30, 74, 75, 95, 103, 110, 111, 113))
 
     def _on_ally_wait(self, on: bool) -> None:
         """« Attendez ici » : signe Hold, puis Go a la reprise (allie le plus proche)."""
@@ -1757,6 +1757,178 @@ class VitalsTab(QWidget):
         action = self.ally_action_combo.currentData()
         if not self.live.set_ally_action(self.ally_pick_combo.currentData(), action):
             QMessageBox.warning(self, tr("vitals.ally_action_send"), tr("vitals.ally_action_refused").format(action=action))
+
+    # ------------------------------------------------------------ onglet Escouade
+    SQUAD_STATES = ("follow", "wait", "action", "aim", "combat")
+
+    def _build_squad_page(self):
+        """Onglet Escouade (2026-12-06) : nom, composition (rebelles d'Amerique
+        du Sud, apparence au choix), membres, chef, ordres de groupe."""
+        content = QWidget()
+        page_layout = QVBoxLayout(content)
+
+        name_group = QGroupBox(tr("squad.group"))
+        name_row = QHBoxLayout(name_group)
+        name_row.addWidget(QLabel(tr("vitals.ally_squad")))
+        name_row.addWidget(self.ally_squad_edit)
+        name_row.addSpacing(20)
+        name_row.addWidget(QLabel(tr("squad.base")))
+        name_row.addStretch(1)
+        page_layout.addWidget(name_group)
+
+        compo_group = QGroupBox(tr("squad.composition"))
+        compo_layout = QGridLayout(compo_group)
+        saved = squad_models()
+        self._squad_models = (saved + [None] * self.SQUAD_SLOTS)[:self.SQUAD_SLOTS]
+        self._squad_slot_labels = []
+        for slot in range(self.SQUAD_SLOTS):
+            label = QLabel()
+            take = QPushButton(tr("squad.take_model"))
+            take.setToolTip(tr("squad.take_model_tooltip"))
+            take.clicked.connect(lambda _c=False, i=slot: self._squad_take_model(i))
+            clear = QPushButton(tr("squad.no_model"))
+            clear.clicked.connect(lambda _c=False, i=slot: self._squad_set_model(i, None))
+            compo_layout.addWidget(QLabel(tr("squad.slot").format(n=slot + 1)), slot, 0)
+            compo_layout.addWidget(label, slot, 1)
+            compo_layout.addWidget(take, slot, 2)
+            compo_layout.addWidget(clear, slot, 3)
+            self._squad_slot_labels.append(label)
+        compo_layout.setColumnStretch(1, 1)
+        self.squad_form_btn = QPushButton(tr("squad.form"))
+        self.squad_form_btn.setToolTip(tr("squad.form_tooltip"))
+        self.squad_form_btn.clicked.connect(self._on_squad_form)
+        self.squad_status = QLabel("")
+        compo_layout.addWidget(self.squad_form_btn, self.SQUAD_SLOTS, 0, 1, 2)
+        compo_layout.addWidget(self.squad_status, self.SQUAD_SLOTS, 2, 1, 2)
+        page_layout.addWidget(compo_group)
+        self._squad_refresh_slots()
+
+        members_group = QGroupBox(tr("squad.members"))
+        members_layout = QVBoxLayout(members_group)
+        self.squad_table = QTableWidget(0, 6)
+        self.squad_table.setHorizontalHeaderLabels([tr("squad.col_leader"), tr("squad.col_member"), tr("squad.col_life"),
+                                                    tr("squad.col_distance"), tr("squad.col_state"), ""])
+        self.squad_table.verticalHeader().setVisible(False)
+        self.squad_table.setEditTriggers(QTableWidget.NoEditTriggers)
+        self.squad_table.horizontalHeader().setSectionResizeMode(1, QHeaderView.Stretch)
+        self._squad_leader_group = QButtonGroup(self)
+        self._squad_rows = []
+        members_layout.addWidget(self.squad_table)
+        page_layout.addWidget(members_group, 1)
+
+        orders_group = QGroupBox(tr("squad.orders"))
+        orders_layout = QVBoxLayout(orders_group)
+        orders_row = QHBoxLayout()
+        for widget in (self.ally_recall_btn, self.ally_wait_btn, self.ally_aim_btn):
+            orders_row.addWidget(widget)
+        orders_row.addWidget(QLabel(tr("squad.keys")))
+        orders_row.addStretch(1)
+        orders_layout.addLayout(orders_row)
+        action_row = QHBoxLayout()
+        action_row.addWidget(QLabel(tr("vitals.ally_pick")))
+        action_row.addWidget(self.ally_pick_combo)
+        action_row.addWidget(QLabel(tr("vitals.ally_action")))
+        action_row.addWidget(self.ally_action_combo)
+        action_row.addWidget(self.ally_action_btn)
+        action_row.addStretch(1)
+        orders_layout.addLayout(action_row)
+        page_layout.addWidget(orders_group)
+
+        self.zone_buttons += [self.squad_form_btn]
+        self.squad_page = QScrollArea()
+        self.squad_page.setWidgetResizable(True)
+        self.squad_page.setFrameShape(QFrame.NoFrame)
+        self.squad_page.setWidget(content)
+        self._squad_timer = QTimer(self)
+        self._squad_timer.setInterval(1000)
+        self._squad_timer.timeout.connect(self._refresh_squad)
+        self._squad_timer.start()
+
+    SQUAD_SLOTS = 4
+
+    def _squad_refresh_slots(self) -> None:
+        for slot, label in enumerate(self._squad_slot_labels):
+            model = self._squad_models[slot]
+            label.setText(self._model_label(model) if model is not None else tr("squad.plain_rebel"))
+
+    def _squad_set_model(self, slot: int, model) -> None:
+        self._squad_models[slot] = model
+        set_squad_models(self._squad_models)
+        self._squad_refresh_slots()
+
+    def _squad_take_model(self, slot: int) -> None:
+        model = self._model_selected()
+        if model is None:
+            QMessageBox.information(self, tr("squad.take_model"), tr("squad.take_model_none"))
+            return
+        self._squad_set_model(slot, model)
+
+    def _on_squad_form(self) -> None:
+        if not (self.live.connected and self.live.sane):
+            return
+        try:
+            count = self.live.squad_form(self._squad_models)
+        except OSError:
+            count = 0
+        self.squad_status.setText(tr("squad.forming").format(n=count) if count else tr("squad.full_or_busy"))
+
+    def _refresh_squad(self) -> None:
+        if not self.squad_page.isVisible() or not (self.live.connected and self.live.sane):
+            return
+        try:
+            members = self.live.squad_members()
+        except OSError:
+            return
+        if self.live.squad_forming():
+            self.squad_status.setText(tr("squad.forming_now"))
+        actors = [m["actor"] for m in members]
+        if actors != [row["actor"] for row in self._squad_rows]:
+            self.squad_table.setRowCount(0)
+            for button in self._squad_leader_group.buttons():
+                self._squad_leader_group.removeButton(button)
+            self._squad_rows = []
+            for row, member in enumerate(members):
+                self.squad_table.insertRow(row)
+                radio = QRadioButton()
+                radio.setEnabled(member["signals"])
+                radio.setToolTip(tr("squad.leader_tooltip") if member["signals"] else tr("squad.leader_unknown"))
+                radio.clicked.connect(lambda _c=False, a=member["actor"]: setattr(self.live, "squad_leader", a))
+                self._squad_leader_group.addButton(radio)
+                self.squad_table.setCellWidget(row, 0, radio)
+                heal = QPushButton(tr("squad.heal"))
+                heal.clicked.connect(lambda _c=False, a=member["actor"]: self._squad_heal(a))
+                self.squad_table.setCellWidget(row, 5, heal)
+                for col in (1, 2, 3, 4):
+                    self.squad_table.setItem(row, col, QTableWidgetItem(""))
+                self._squad_rows.append({"actor": member["actor"], "radio": radio})
+        for row, member in enumerate(members):
+            kind_key = f"vitals.spawn_type_{member['kind']}"
+            kind = tr(kind_key) if tr(kind_key) != kind_key else member["kind"]
+            name = self._model_label(member["look"]) if member["look"] is not None else kind
+            self.squad_table.item(row, 1).setText(name)
+            self.squad_table.item(row, 2).setText(f"{member['life']} / {member['life_max']}")
+            self.squad_table.item(row, 3).setText(f"{member['distance'] / 1000:.1f} m")
+            self.squad_table.item(row, 4).setText(tr(f"squad.state_{member['state']}"))
+            radio = self._squad_rows[row]["radio"]
+            if radio.isChecked() != member["leader"]:
+                radio.setChecked(member["leader"])
+
+    def _squad_heal(self, actor: int) -> None:
+        try:
+            self.live.squad_heal(actor)
+        except OSError:
+            pass
+
+    def _on_ally_squad_name(self, text: str) -> None:
+        """Lettres sans accent, chiffres, espace et ponctuation simple (police de
+        l'oeil solide)."""
+        clean = "".join(c for c in text if 32 <= ord(c) < 127)[:16]
+        if clean != text:
+            position = self.ally_squad_edit.cursorPosition()
+            self.ally_squad_edit.setText(clean)
+            self.ally_squad_edit.setCursorPosition(min(position, len(clean)))
+        self.live.ally_squad_name = clean
+        set_ally_squad_name(clean)
 
     def aim_allies(self) -> None:
         """Bouton et touche 5 du pave numerique : allies vers le point vise."""

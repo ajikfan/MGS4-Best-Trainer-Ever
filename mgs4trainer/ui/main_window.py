@@ -186,6 +186,7 @@ class TrainerWindow(QMainWindow):
         self.tabs.addTab(vitals_tab.gauges_page, tr("tab.gauges"))
         self.tabs.addTab(vitals_tab.boss_page, tr("tab.boss"))
         self.tabs.addTab(vitals_tab.events_page, tr("tab.events"))
+        self.tabs.addTab(vitals_tab.squad_page, tr("tab.squad"))
         self.tabs.addTab(vitals_tab.appearance_page, tr("tab.appearance"))
         # liste des modeles remplie a la premiere ouverture de l'onglet
         self.tabs.currentChanged.connect(
@@ -624,7 +625,9 @@ class TrainerWindow(QMainWindow):
         except OSError:
             pass
         try:
-            live.ally_follow_tick(self.vitals_tab.ally_follow_check.isChecked())
+            # toujours actif : les allies (escouade, case « Allie ») suivent des
+            # leur apparition, sans case a cocher (2026-12-06)
+            live.ally_follow_tick(True)
         except (OSError, ValueError):
             pass
         try:

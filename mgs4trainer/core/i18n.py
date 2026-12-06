@@ -59,6 +59,29 @@ def set_update_check(enabled: bool) -> None:
     _save_settings(settings)
 
 
+def ally_squad_name() -> str:
+    """Nom de l'escouade des allies (oeil solide), vide = « No Name »."""
+    return str(_load_settings().get("ally_squad_name", ""))
+
+
+def set_ally_squad_name(name: str) -> None:
+    settings = _load_settings()
+    settings["ally_squad_name"] = name
+    _save_settings(settings)
+
+
+def squad_models() -> list:
+    """Composition de l'escouade : modele par place (None = rebelle sans modele)."""
+    value = _load_settings().get("squad_models", [])
+    return [m if isinstance(m, int) else None for m in value][:4] if isinstance(value, list) else []
+
+
+def set_squad_models(models: list) -> None:
+    settings = _load_settings()
+    settings["squad_models"] = list(models)
+    _save_settings(settings)
+
+
 def restart_trainer() -> None:
     """Relance le process a l'identique (meme exe/script, memes
     arguments) - utilise apres un changement de langue. os.execv
