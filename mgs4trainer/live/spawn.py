@@ -646,10 +646,112 @@ class SpawnMixin:
             if actor is not None and key != actor:
                 continue
             team = self._ally_team(key)
-            team["action"], team["layout"] = action, None  # reecrit au prochain passage
+            team["action"], team["layout"], team["look"] = action, None, None  # reecrit au prochain passage
             if action is None:
                 team["wait"] = None
         return True
+
+    # « Visez ici » (touche 5 du pave numerique, 2026-12-06) : la ligne de
+    # visee de Snake est le regard de la camera (matrice CAMERA_RVA : 3e ligne
+    # regard, 4e position ; valide en jeu : PNJ vise a 0,4 degre a 33 m). Point
+    # vise = PNJ (non allie) a moins de ALLY_AIM_CONE degres de la visee, a
+    # hauteur de torse, sinon ALLY_AIM_DEFAULT devant (pas de collision avec
+    # le decor). Les allies s'arretent et pointent leur arme (action 48).
+    ALLY_AIM_ACTION = 48
+    ALLY_AIM_CONE = 8.0  # 3 degres manquaient la cible hors visee subjective (2026-12-06)
+    ALLY_AIM_RANGE = 150000.0
+    ALLY_AIM_DEFAULT = 30000.0
+    ALLY_AIM_TORSO = 1200.0
+    ALLY_AIM_FIRST_PERSON = 600.0  # camera a moins de 60 cm de Snake : vue de visee
+    ALLY_FOLLOWER_ANGLE = 0x5E
+
+    def ally_aim_point(self) -> tuple[float, float, float] | None:
+        rows = self._camera_rows()
+        look, cam = rows[2][:3], rows[3][:3]
+        norm = math.sqrt(sum(v * v for v in look)) or 1.0
+        look = [v / norm for v in look]
+        allies = set(self._ally_alive()) | set(self._followers_alive())
+        best = None
+        manager = self._alert_manager()
+        for actor in self._alert_soldiers(manager) if manager else []:
+            if actor in allies:
+                continue
+            life_object = self._spawn_q(actor + self.ALLY_LIFE_OBJECT)
+            if life_object and struct.unpack("<i", self.proc.read_bytes(life_object + self.ALLY_LIFE, 4))[0] <= 0:
+                continue
+            pos = struct.unpack("<3f", self.proc.read_bytes(actor + self.ALLY_POSITION, 12))
+            for lift in (0.0, self.ALLY_AIM_TORSO):
+                v = (pos[0] - cam[0], pos[1] + lift - cam[1], pos[2] - cam[2])
+                d = math.sqrt(sum(x * x for x in v))
+                if not 1000.0 < d < self.ALLY_AIM_RANGE:
+                    continue
+                angle = math.degrees(math.acos(max(-1.0, min(1.0, sum(v[i] * look[i] for i in range(3)) / d))))
+                if angle < self.ALLY_AIM_CONE and (best is None or angle < best[0]):
+                    best = (angle, (pos[0], pos[1] + self.ALLY_AIM_TORSO, pos[2]), actor)
+        self._ally_aim_target = best[2] if best else None  # PNJ vise (suivi par les allies)
+        self._follow_log(-2, f"Visez ici : {'PNJ ' + hex(best[2]) + f' a {best[0]:.1f} degres' if best else 'aucun PNJ dans le cone, point par defaut'} "
+                             f"(camera a {math.dist(cam, self.player_position() or cam):.0f} mm de Snake)")
+        if best:
+            return best[1]
+        snake = self.player_position() or cam
+        if math.dist(cam, snake) < self.ALLY_AIM_FIRST_PERSON:
+            # en visee (camera sur Snake) : la vraie ligne de visee. Vers le bas,
+            # le point ou elle touche le niveau de ses pieds (30 m au plus) ;
+            # sinon 30 m devant (les allies visaient tout droit, 2026-12-06)
+            reach = self.ALLY_AIM_DEFAULT
+            if look[1] < -0.01:
+                reach = min(reach, (cam[1] - snake[1]) / -look[1])
+            return tuple(cam[i] + look[i] * reach for i in range(3))
+        # hors visee : 30 m dans la direction horizontale, a hauteur de torse
+        # (la camera est derriere lui et regarde vers le bas : le point
+        # partait sous le sol, 2026-12-06)
+        flat = math.hypot(look[0], look[2]) or 1.0
+        return (snake[0] + look[0] / flat * self.ALLY_AIM_DEFAULT, snake[1] + self.ALLY_AIM_TORSO,
+                snake[2] + look[2] / flat * self.ALLY_AIM_DEFAULT)
+
+    ALLY_AIM_MOVED = 300.0  # mm : visee remise a jour au-dela
+
+    def _ally_aim_track(self, target: int) -> tuple[float, float, float] | None:
+        """Position (torse) de la cible tant qu'elle vit et qu'un allie la
+        percoit (statut non nul dans sa table des cibles, ENE_PLG_FIELD :
+        58 entrees de 0x1590 a +0x80, statut +0x40, acteur +0x60)."""
+        try:
+            life_object = self._spawn_q(target + self.ALLY_LIFE_OBJECT)
+            if life_object and struct.unpack("<i", self.proc.read_bytes(life_object + self.ALLY_LIFE, 4))[0] <= 0:
+                return None
+            seen = False
+            for ally in self._ally_alive():
+                field = self._spawn_q(ally + self.ALLY_FIELD)
+                if not field:
+                    continue
+                table = self.proc.read_bytes(field + 0x80, 58 * 0x1590)
+                for i in range(58):
+                    if struct.unpack_from("<Q", table, i * 0x1590 + 0x60)[0] == target                             and struct.unpack_from("<i", table, i * 0x1590 + 0x40)[0] != 0:
+                        seen = True
+                        break
+                if seen:
+                    break
+            if not seen:
+                return None
+            pos = struct.unpack("<3f", self.proc.read_bytes(target + self.ALLY_POSITION, 12))
+            return (pos[0], pos[1] + self.ALLY_AIM_TORSO, pos[2])
+        except OSError:
+            return None
+
+    def ally_aim_here(self) -> int:
+        """Allies arretes, arme pointee vers le point vise par Snake."""
+        point = self.ally_aim_point()
+        if point is None:
+            return 0
+        done = 0
+        target = getattr(self, "_ally_aim_target", None)
+        for actor in self._ally_alive():
+            team = self._ally_team(actor)
+            team["action"], team["look"], team["layout"] = self.ALLY_AIM_ACTION, point, None
+            team["aim_target"] = target
+            team.pop("action_until", None)
+            done += 1
+        return done
 
     def ally_choices(self) -> list[tuple[int, str]]:
         """(acteur, type) des allies soldats vivants : « meryl » ou le type
@@ -1447,22 +1549,41 @@ class SpawnMixin:
             spot = team["wait"]
             # action choisie dans le trainer (case « Action », bouton « Jouer »)
             action = team["action"] if team.get("action") is not None else post_action
-            wanted = ("wait", spot, style, action)
+            # point regarde : celui de « Visez ici » (sinon sa place)
+            if team.get("aim_target"):
+                # cible mobile : visee remise sur sa position tant qu'un allie
+                # la percoit encore (2026-12-06)
+                where = self._ally_aim_track(team["aim_target"])
+                if where is None:
+                    team["aim_target"] = None  # perdue ou morte : derniere position gardee
+                elif math.dist(where, team["look"]) > self.ALLY_AIM_MOVED:
+                    team["look"] = where
+            look = team.get("look") or spot
+            angle = int(math.atan2(look[0] - spot[0], look[2] - spot[2]) / (2 * math.pi) * 0x10000) & 0xFFFF \
+                if team.get("look") else 0
+            wanted = ("wait", spot, style, action, look)
             if team["layout"] != wanted:
                 self.proc.write_bytes(route["address"], self._ally_point(
-                    spot, spot, action, move, self.ALLY_STOP_WAIT, 0, self.ALLY_STOP_FLAGS))
+                    spot, look, action, move, self.ALLY_STOP_WAIT, angle, self.ALLY_STOP_FLAGS))
                 self.proc.write_bytes(route["entry"] + 8, struct.pack("<H", 1))
                 self._ally_steer(allies[0], route, 0, spot)
                 follower = self._spawn_q(allies[0] + self.ALLY_FOLLOWER)
                 if follower:
-                    # le suivi ne recopie l'action qu'a l'arrivee au point : ecrite
-                    # en direct (essai des actions du 2026-12-06)
+                    # le suivi ne recopie le point qu'a l'arrivee : action, regard
+                    # et orientation ecrits en direct (essais du 2026-12-06)
                     self.proc.write_bytes(follower + self.ALLY_FOLLOWER_ACTION, struct.pack("<H", action))
+                    self.proc.write_bytes(follower + self.ALLY_FOLLOWER_LOOK, struct.pack("<3f", *look))
+                    self.proc.write_bytes(follower + self.ALLY_FOLLOWER_ANGLE, struct.pack("<H", angle))
                 team["layout"] = wanted
                 log(f"attend ici {[round(v) for v in spot]}, action {action}")
             return
         if team.get("wait") is not None:
             team["wait"], team["layout"] = None, None  # fin de l'attente : nouvelle fenetre
+            follower = self._spawn_q(allies[0] + self.ALLY_FOLLOWER)
+            if follower:
+                # l'action du poste (arme pointee de « Visez ici »...) restait
+                # dans le suivi jusqu'au point suivant : marche ordinaire
+                self.proc.write_bytes(follower + self.ALLY_FOLLOWER_ACTION, struct.pack("<H", self.ALLY_POINT_PLAIN))
         self._ally_live_style(allies, route, style, team)
 
         # arret ALLY_STOP_BEHIND derriere Snake le long de sa trace, plus

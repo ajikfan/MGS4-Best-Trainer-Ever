@@ -251,6 +251,10 @@ class VitalsTab(QWidget):
         self.ally_wait_btn.setCheckable(True)
         self.ally_wait_btn.setToolTip(tr("vitals.ally_wait_tooltip"))
         self.ally_wait_btn.toggled.connect(self._on_ally_wait)
+        # « Visez ici » (2026-12-06) : aussi touche 5 du pave numerique
+        self.ally_aim_btn = QPushButton(tr("vitals.ally_aim"))
+        self.ally_aim_btn.setToolTip(tr("vitals.ally_aim_tooltip"))
+        self.ally_aim_btn.clicked.connect(self.aim_allies)
         # Action envoyee a un allie (groupe Declencheurs, 2026-12-06), comme
         # les declencheurs de Snake : allie, action, Envoyer
         self.ally_pick_combo = _RefreshCombo(self._refresh_ally_choices)
@@ -269,7 +273,7 @@ class VitalsTab(QWidget):
         self.ally_action_btn.setToolTip(tr("vitals.ally_action_tooltip"))
         self.ally_action_btn.clicked.connect(self._on_ally_action_send)
         self.zone_buttons += [self.spawn_type_combo, self.spawn_btn, self.spawn_post_check, self.ally_follow_check,
-                              self.ally_recall_btn, self.ally_wait_btn, self.ally_pick_combo, self.ally_action_combo,
+                              self.ally_recall_btn, self.ally_wait_btn, self.ally_aim_btn, self.ally_pick_combo, self.ally_action_combo,
                               self.ally_action_btn]
         # groupe place dans l'onglet Evenements (_build_events_page)
         self.zone_group = zone_group
@@ -514,6 +518,7 @@ class VitalsTab(QWidget):
         spawn_row.addWidget(self.ally_follow_check)
         spawn_row.addWidget(self.ally_recall_btn)
         spawn_row.addWidget(self.ally_wait_btn)
+        spawn_row.addWidget(self.ally_aim_btn)
         spawn_row.addStretch(1)
         page_layout.addWidget(spawn_group)
 
@@ -1719,6 +1724,9 @@ class VitalsTab(QWidget):
         self.live.ally_wait = on
         if self.live.connected and self.live.sane:
             try:
+                if not on:
+                    # reprise : actions et visee (« Visez ici ») effacees pour tous
+                    self.live.set_ally_action(None, None)
                 self.live.ally_signal(on)
             except OSError:
                 pass
@@ -1749,6 +1757,15 @@ class VitalsTab(QWidget):
         action = self.ally_action_combo.currentData()
         if not self.live.set_ally_action(self.ally_pick_combo.currentData(), action):
             QMessageBox.warning(self, tr("vitals.ally_action_send"), tr("vitals.ally_action_refused").format(action=action))
+
+    def aim_allies(self) -> None:
+        """Bouton et touche 5 du pave numerique : allies vers le point vise."""
+        if not (self.live.connected and self.live.sane):
+            return
+        try:
+            self.live.ally_aim_here()
+        except OSError:
+            pass
 
     def recall_allies(self) -> None:
         """Bouton et touche / du pave numerique : allies pres de Snake."""
